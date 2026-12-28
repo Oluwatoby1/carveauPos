@@ -1,5 +1,6 @@
 import type { LossType, Method, MoveType, Role } from "./types"
 
+export const APP_NAME = "CarveauPOS"
 export const APP_VERSION = "2.0.0"
 
 export const ROLES: Record<Role, string> = {

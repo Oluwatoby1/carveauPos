@@ -1,6 +1,5 @@
 /* Clipboard, file downloads, receipt text and printing. */
 import { toast } from "sonner"
-
 import { METHODS } from "./constants"
 import { fmtD, fmtT, fmtTime, isFramed, now, num, recNo } from "./format"
 import { claudeRuntime, commit, customer, db, log, storeById, syslog, uname } from "./store"
@@ -100,7 +99,7 @@ export function receiptText(s: Sale, reprint = false) {
   } else L.push(lr("Paid by " + METHODS[s.method], m(s.total)))
   if (s.ref) L.push("Ref: " + s.ref)
   if (s.status === "refunded" && s.refund) L.push(hr, ctr("*** REFUNDED " + fmtD(s.refund.at) + " ***"))
-  L.push(hr, ctr(S.business.footer || "Thank you!"), ctr("Powered by Carveau"))
+  L.push(hr, ctr(S.business.footer || "Thank you!"), ctr("Powered by CarveauPOS"))
   return L.join("\n")
 }
 
@@ -166,7 +165,7 @@ export function testPrint() {
   const t = [
     S.business.name.toUpperCase(), st?.name || "", line, "PRINTER TEST", new Date().toLocaleString("en-NG"),
     `Paper: ${S.settings.printer.paper} mm (${W} characters)`, line, "1234567890".repeat(Math.ceil(W / 10)).slice(0, W),
-    "The number line above should", "fit on one row.", line, "Powered by Carveau",
+    "The number line above should", "fit on one row.", line, "Powered by CarveauPOS",
   ].join("\n")
   printText(t, "Printer test")
 }

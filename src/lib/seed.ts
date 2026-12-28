@@ -1,4 +1,4 @@
-/* Sample store loaded on first run and from Settings → Backup & data. */
+/* Sample store used by the demo accounts and from Settings → Backup & data. */
 import { METHODS } from "./constants"
 import { DAY, N, dayKey, now, recNo, sod, sum, uid } from "./format"
 import { migrate } from "./store"
@@ -8,10 +8,10 @@ export function seed(): State {
   const s = migrate({ v: 1, sample: true, business: { name: "Bammy Stores", phone: "0803 123 4567", footer: "Thank you for shopping with us!" } })
   s.stores.push({ id: "st1", name: "Ikeja branch", address: "12 Allen Avenue, Ikeja, Lagos", phone: "0803 123 4567", createdAt: now() })
   s.users.push(
-    { id: "u1", name: "Bamidele Ade", phone: "0803 123 4567", role: "owner", storeId: null, pin: "1234", active: true },
-    { id: "u2", name: "Ngozi Okafor", phone: "0812 555 0101", role: "manager", storeId: "st1", pin: "2222", active: true },
-    { id: "u3", name: "Tunde Bakare", phone: "0705 555 0102", role: "cashier", storeId: "st1", pin: "3333", active: true },
-    { id: "u4", name: "Aisha Bello", phone: "0909 555 0103", role: "stock", storeId: "st1", pin: "4444", active: true }
+    { id: "u1", name: "Bamidele Ade", email: "owner@bammy.test", phone: "0803 123 4567", role: "owner", storeId: null, pin: "1234", active: true },
+    { id: "u2", name: "Ngozi Okafor", email: "manager@bammy.test", phone: "0812 555 0101", role: "manager", storeId: "st1", pin: "2222", active: true },
+    { id: "u3", name: "Tunde Bakare", email: "cashier@bammy.test", phone: "0705 555 0102", role: "cashier", storeId: "st1", pin: "", active: true },
+    { id: "u4", name: "Aisha Bello", email: "stock@bammy.test", phone: "0909 555 0103", role: "stock", storeId: "st1", pin: "", active: true }
   )
   const cats = ["Beverages", "Provisions", "Grains & flour", "Toiletries", "Snacks"].map((n) => ({ id: uid(), storeId: "st1", name: n }))
   s.categories.push(...cats)
