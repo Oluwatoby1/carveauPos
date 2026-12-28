@@ -48,13 +48,13 @@ function FirstStaff() {
   const router = useRouter()
   const staff = db.S.users.filter((u) => u.role !== "owner")
   return (
-    <AuthLayout title="Add your staff" description="Step 2 of 2. Each person signs in with their own email. You can also do this later.">
+    <AuthLayout title="Add your staff" description="Step 2 of 2. The app gives each person a staff ID and a first PIN. You can also do this later.">
       {staff.length > 0 && (
         <ul className="divide-y rounded-lg border">
           {staff.map((u) => (
             <li key={u.id} className="flex flex-col px-3 py-2 text-sm">
               <b>{u.name}</b>
-              <span className="break-all text-muted-foreground">{u.email}</span>
+              <span className="font-mono">{u.code}</span>
               <span className="text-muted-foreground">{ROLES[u.role]} · {storeById(u.storeId)?.name}</span>
             </li>
           ))}

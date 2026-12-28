@@ -31,14 +31,20 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { ApprovalAlerts } from "@/components/layout/approval-alerts"
+import { FirstPin, openProfile } from "@/components/layout/profile"
 import { Logo } from "@/components/layout/logo"
+import { openStore } from "@/components/shared/open-store"
+import { requests, toDecide } from "@/lib/approvals"
+import { mustChangePin } from "@/lib/auth"
 import { APP_NAME, ROLES } from "@/lib/constants"
 import { initials } from "@/lib/format"
-import { can, db, products, signOut, stockState, storeById, switchStore } from "@/lib/store"
+import { settingsTab } from "@/lib/ui-state"
+import { can, db, products, signOut, stockState, storeById } from "@/lib/store"
 import { VIEW_META, type ViewKey } from "@/lib/screens"
 
 const NAVGROUPS: [string, ViewKey[]][] = [
-  ["Sell", ["dashboard", "sell", "sales"]],
+  ["Daily work", ["dashboard", "sell", "sales", "approvals"]],
   ["Inventory", ["products", "stock"]],
   ["Money", ["expenses", "customers", "reports"]],
   ["Records", ["activity", "audit", "syslog"]],
@@ -56,11 +62,26 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
   const S = db.S
   const me = db.me!
   const alerts = products().filter((p) => stockState(p) !== "ok").length
+  const waiting = can("approve") ? toDecide().length : requests().filter((a) => a.status === "pending").length
   const groups = NAVGROUPS.map(([g, ks]) => [g, ks.filter((k) => can(VIEW_META[k].p))] as const).filter(([, ks]) => ks.length)
+
+  const who = (
+    <>
+      <Avatar className="size-8">
+        <AvatarFallback>{initials(me.name)}</AvatarFallback>
+      </Avatar>
+      <span className="flex min-w-0 flex-1 flex-col leading-tight">
+        <b className="truncate text-sm">{me.name}</b>
+        <span className="truncate text-xs font-normal text-muted-foreground">{ROLES[me.role]}{me.code ? ` · ${me.code}` : ""}</span>
+      </span>
+    </>
+  )
 
   return (
     <SidebarProvider>
       <CloseMobileOnNavigate view={view} />
+      <ApprovalAlerts />
+      {mustChangePin(me) && <FirstPin me={me} />}
       <Sidebar aria-label="Sections">
         <SidebarHeader>
           <div className="flex items-center gap-2 px-1 py-1.5">
@@ -86,6 +107,7 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
                           <span>{VIEW_META[k].t}</span>
                         </Link>
                       </SidebarMenuButton>
+                      {k === "approvals" && waiting > 0 && <SidebarMenuBadge title="Waiting for approval">{waiting}</SidebarMenuBadge>}
                       {k === "stock" && alerts > 0 && <SidebarMenuBadge title="Low or out of stock">{alerts}</SidebarMenuBadge>}
                     </SidebarMenuItem>
                   )
@@ -99,13 +121,13 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
             {db.syncNote}
           </p>
           <div className="flex items-center gap-2 rounded-lg p-1.5">
-            <Avatar className="size-8">
-              <AvatarFallback>{initials(me.name)}</AvatarFallback>
-            </Avatar>
-            <div className="flex min-w-0 flex-1 flex-col leading-tight">
-              <b className="truncate text-sm">{me.name}</b>
-              <span className="truncate text-xs text-muted-foreground">{ROLES[me.role]}</span>
-            </div>
+            <Button variant="ghost" className="h-auto min-w-0 flex-1 justify-start gap-2 px-1 py-1 text-left" asChild={me.role === "owner"} {...(me.role === "owner" ? {} : { onClick: openProfile })} title="Your profile" data-act="profile">
+              {me.role === "owner" ? (
+                <Link href="/settings" onClick={() => settingsTab.set("account")}>{who}</Link>
+              ) : (
+                who
+              )}
+            </Button>
             <Button variant="ghost" size="icon-sm" onClick={signOut} title="Sign out" aria-label="Sign out" data-act="logout">
               <LogOutIcon />
             </Button>
@@ -127,7 +149,7 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
           </Breadcrumb>
           <div className="flex items-center gap-2">
             {me.role === "owner" && S.stores.length > 1 && (
-              <SimpleSelect label="Store" value={db.curStore} onChange={switchStore} options={S.stores.map((s) => [s.id, s.name])} />
+              <SimpleSelect label="Store" value={db.curStore} onChange={openStore} options={S.stores.map((s) => [s.id, s.name])} />
             )}
             <ThemeToggle />
           </div>

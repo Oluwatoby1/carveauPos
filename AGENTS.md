@@ -1,3 +1,46 @@
+# CarveauPOS: read this first
+
+The owner of this project should not have to explain it again. Read this file and [README.md](README.md) ("How it works" and "Plan for the backend") before answering or changing anything. When a decision below changes, update both files in the same piece of work.
+
+## What we are building
+
+CarveauPOS is a point of sale and store management app for local walk-in shops, mostly in Nigeria. This repository is the Next.js frontend. **There is no backend yet**: we are settling the UI flow first, and data lives in `localStorage`.
+
+## Decisions already made
+
+- **Owners** sign up with email and password, create stores, and switch between them. They see one store at a time. There is deliberately no overview across stores.
+- **Staff** sign in with a **staff ID and 4-digit PIN**, never an email. An ID belongs to one person, one role and one store. Someone working in two stores has two IDs, and signs out to change store.
+- **Only owners add staff.** Managers cannot. The app generates the ID (store name plus digits, such as `IKEJA-4827`) and a temporary PIN, shown once. Staff choose their own PIN at first sign-in. Owners can reset a PIN, but never see the one staff chose.
+- **Staff profiles are read only.** Staff can change only their PIN, in a pop-up that then signs them out. Names, roles and deactivation belong to the owner, to prevent fraud.
+- **Logs:** managers see Activity for their store. The Audit log and System log are for the owner only.
+- **Passwords and PINs have an eye button**, except the approval PIN typed on a staff member's screen, where the cashier could read it.
+- **Five wrong tries** lock an ID for 15 minutes.
+- **Refunds, discounts and stock counts** by cashiers and stock officers need approval by a manager of that store or the owner: a PIN typed by that person on the staff member's screen, or a request answered from their own screen. The first answer wins.
+- **Customers and their debts** are separate for each store.
+
+Rejected, so do not suggest again without a new reason: email accounts or email invitations for staff (walk-in shop staff may not use email, and one email could not work for two businesses), staff switching store without signing out, and one shared PIN per store.
+
+## Where we are
+
+1. Done: moved from React and Vite to Next.js.
+2. Done: staff ID sign-in, temporary PINs, PIN reset, and the approval flow.
+3. Next: CI/CD with GitHub Actions (lint, type check, unit tests, a few browser tests, build), then deployment. Vercel was suggested, not decided.
+4. Later: remove or change screens in the UI, then build the backend and connect it. Its technology and hosting are not chosen yet.
+
+## Working in this code
+
+- `src/app` holds URLs only; screens are in `src/components/pos`, sign-in pages in `src/components/auth`, logic in `src/lib`.
+- Every screen must call `useStore()`, or it will not update when data changes.
+- `src/lib/auth.ts` and `src/lib/approvals.ts` stand in for the API. Keep account and approval rules there, not in components.
+- Never save passwords or PINs in `db.S`: it goes into backups. They belong in the accounts storage in `auth.ts`, hashed.
+- Before saying something is done, run `npm run lint`, `npm run typecheck` and `npm run build`. If the build fails on `.next/dev/types`, stop the dev server, delete `.next/dev` and build again.
+
+## Working with the owner of this project
+
+- Use simple, plain English and concrete examples with shop staff.
+- When they say "no code yet", only discuss and plan.
+- Commit or push only when they ask. Work on a branch, not on `main`.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

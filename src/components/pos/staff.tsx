@@ -1,81 +1,139 @@
 "use client"
+
 import * as React from "react"
-import { PlusIcon } from "lucide-react"
+import { CopyIcon, KeyRoundIcon, MessageCircleIcon, PlusIcon, PrinterIcon } from "lucide-react"
 import { toast } from "sonner"
+
 import { PageHeader, Section, SimpleSelect, onEnter } from "@/components/shared/common"
-import { Modal, openModal } from "@/components/shared/dialogs"
+import { Modal, ask, openModal } from "@/components/shared/dialogs"
+import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { AuthError, MIN_PASSWORD, cleanEmail, emailOK, hasAccount, saveAccount } from "@/lib/auth"
-import { LIMITS, ROLES } from "@/lib/constants"
-import { fmtT, uid } from "@/lib/format"
+import { AuthError, addStaff, resetPin, signInState, type SignInState } from "@/lib/auth"
+import { APP_NAME, LIMITS, ROLES } from "@/lib/constants"
+import { fmtT, waPhone } from "@/lib/format"
+import { copyText, printText } from "@/lib/io"
 import { commit, db, log, staffCount, storeById, update, useStore } from "@/lib/store"
 import type { Role, User } from "@/lib/types"
 
-function StaffForm({ u, close }: { u: User | null; close: () => void }) {
-  const isNew = !u
-  const owner = u?.role === "owner"
-  const S = db.S
-  const [busy, setBusy] = React.useState(false)
-  const [f, setF] = React.useState({ name: u?.name || "", email: u?.email || "", password: "", phone: u?.phone || "", role: (u?.role || "cashier") as Role, storeId: u?.storeId || db.curStore, pin: "" })
-  const approver = owner || f.role === "manager"
-  const signsIn = !!u && hasAccount(u.id)
-  const toggle = () => {
-    if (!u) return
-    if (!u.active && S.users.filter((x) => x.active && x.role !== "owner").length >= LIMITS.staff) return toast.error("Plan limit of 15 active staff reached")
-    update(u, { active: !u.active })
-    log(u.active ? "Staff activated" : "Staff deactivated", u.name, { storeId: u.storeId })
-    commit()
-    close()
-  }
-  const save = async () => {
-    const n = f.name.trim(), ph = f.phone.trim(), email = cleanEmail(f.email)
-    const pin = approver ? f.pin.trim() : ""
-    if (!n) return toast.error("Enter the name")
-    if (!emailOK(email)) return toast.error("Enter a valid email address")
-    if (f.password ? f.password.length < MIN_PASSWORD : !signsIn) return toast.error(`Set a password of at least ${MIN_PASSWORD} characters`)
-    if (approver && (!u?.pin || pin) && !/^\d{4}$/.test(pin)) return toast.error("The approval PIN must be 4 digits")
-    if (pin && S.users.some((x) => x.pin === pin && x !== u)) return toast.error("That PIN is already used by someone else")
-    if (!u && staffCount() >= LIMITS.staff) return toast.error(`Plan limit of ${LIMITS.staff} staff accounts reached`)
-    const id = u?.id ?? uid()
-    setBusy(true)
-    try {
-      await saveAccount(id, email, f.password)
-    } catch (x) {
-      setBusy(false)
-      if (!(x instanceof AuthError)) console.error(x)
-      return toast.error(x instanceof AuthError ? x.message : "Could not save the account")
-    }
-    if (!u) {
-      const nu: User = { id, name: n, email, phone: ph, role: f.role, storeId: f.storeId, pin, active: true }
-      S.users.push(nu)
-      log("Staff added", `${n} · ${ROLES[nu.role]} · ${storeById(nu.storeId)?.name || ""}`, { storeId: nu.storeId })
-    } else {
-      const was = `${ROLES[u.role]} at ${storeById(u.storeId)?.name || "all stores"}`
-      update(u, { name: n, email, phone: ph, ...(pin || !approver ? { pin } : {}), ...(owner ? {} : { role: f.role, storeId: f.storeId }) })
-      const nowS = `${ROLES[u.role]} at ${storeById(u.storeId)?.name || "all stores"}`
-      log("Staff edited", `${n}${was !== nowS ? ": " + was + " → " + nowS : ""}${pin ? " · PIN changed" : ""}${f.password ? " · password changed" : ""}`, { storeId: u.storeId })
-    }
-    commit()
-    close()
-    toast("Saved")
-  }
+/* ---------- the ID and temporary PIN, shown once ---------- */
+function Credentials({ u, pin, close }: { u: User; pin: string; close: () => void }) {
+  const store = storeById(u.storeId)?.name || ""
+  const text = [`${APP_NAME} sign-in for ${u.name}`, `${store} · ${ROLES[u.role]}`, "", `Staff ID: ${u.code}`, `Temporary PIN: ${pin}`, "", `Sign in at ${location.origin}`, "You will choose your own PIN the first time."].join("\n")
   return (
     <Modal
-      title={isNew ? "Add staff member" : u.name}
+      title={`Give these to ${u.name}`}
       close={close}
       footer={
         <>
-          {!isNew && !owner && (
-            <Button variant={u.active ? "destructive" : "outline"} className="sm:mr-auto" onClick={toggle}>
-              {u.active ? "Deactivate" : "Activate"}
-            </Button>
+          <Button variant="outline" onClick={() => copyText(text)}>
+            <CopyIcon data-icon="inline-start" />
+            Copy
+          </Button>
+          <Button variant="outline" asChild>
+            <a target="_blank" rel="noopener" href={`https://wa.me/${u.phone ? waPhone(u.phone) : ""}?text=${encodeURIComponent(text)}`}>
+              <MessageCircleIcon data-icon="inline-start" />
+              WhatsApp
+            </a>
+          </Button>
+          <Button variant="outline" onClick={() => printText(text, `Sign-in for ${u.code}`)}>
+            <PrinterIcon data-icon="inline-start" />
+            Print
+          </Button>
+          <Button onClick={close} data-ok>Done</Button>
+        </>
+      }
+    >
+      <dl className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2">
+        <div>
+          <dt className="text-sm text-muted-foreground">Staff ID</dt>
+          <dd className="font-mono text-2xl font-semibold" data-code>{u.code}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-muted-foreground">Temporary PIN</dt>
+          <dd className="font-mono text-2xl font-semibold" data-temp>{pin}</dd>
+        </div>
+      </dl>
+      <Alert variant="warning">
+        <AlertDescription>This PIN is shown only once. {u.name} will choose a new one at first sign-in. If it is lost, reset it from the staff list.</AlertDescription>
+      </Alert>
+    </Modal>
+  )
+}
+async function issuePin(u: User) {
+  try {
+    const pin = await resetPin(u)
+    openModal((close) => <Credentials u={u} pin={pin} close={close} />)
+    return true
+  } catch (x) {
+    if (!(x instanceof AuthError)) console.error(x)
+    toast.error(x instanceof AuthError ? x.message : "Could not create the PIN")
+    return false
+  }
+}
+
+/* ---------- add or edit ---------- */
+function StaffForm({ u, close }: { u: User | null; close: () => void }) {
+  const store = storeById(u?.storeId ?? db.curStore)
+  const [busy, setBusy] = React.useState(false)
+  const [f, setF] = React.useState({ name: u?.name || "", phone: u?.phone || "", role: (u?.role || "cashier") as Role })
+  const toggle = () => {
+    if (!u) return
+    update(u, { active: !u.active })
+    log(u.active ? "Staff activated" : "Staff deactivated", `${u.name} · ${u.code}`, { storeId: u.storeId })
+    commit()
+    close()
+  }
+  const reset = async () => {
+    if (!u) return
+    close()
+    const r = await ask({ title: `Reset the PIN of ${u.name}?`, text: "Their current PIN stops working. You get a new temporary PIN to give them.", ok: "Reset PIN" })
+    if (r == null || !(await issuePin(u))) return
+    log("PIN reset", `${u.name} · ${u.code}`, { storeId: u.storeId })
+    commit()
+  }
+  const save = async () => {
+    const name = f.name.trim()
+    const phone = f.phone.trim()
+    if (!name) return toast.error("Enter the name")
+    if (u) {
+      const was = ROLES[u.role]
+      update(u, { name, phone, role: f.role })
+      log("Staff edited", `${name} · ${u.code}${was !== ROLES[u.role] ? `: ${was} → ${ROLES[u.role]}` : ""}`, { storeId: u.storeId })
+      commit()
+      close()
+      return toast("Saved")
+    }
+    if (staffCount() >= LIMITS.staff) return toast.error(`Plan limit of ${LIMITS.staff} staff accounts reached`)
+    setBusy(true)
+    const nu = addStaff({ name, phone, role: f.role })
+    log("Staff added", `${name} · ${ROLES[nu.role]} · ${nu.code}`, { storeId: nu.storeId })
+    commit()
+    close()
+    await issuePin(nu)
+    commit()
+  }
+  return (
+    <Modal
+      title={u ? u.name : "Add staff member"}
+      description={u ? `${u.code} · ${store?.name}` : `They will work in ${store?.name}. The app creates their staff ID and first PIN.`}
+      close={close}
+      footer={
+        <>
+          {u && (
+            <div className="flex gap-2 sm:mr-auto">
+              <Button variant={u.active ? "destructive" : "outline"} onClick={toggle}>{u.active ? "Deactivate" : "Activate"}</Button>
+              <Button variant="outline" onClick={reset} data-reset>
+                <KeyRoundIcon data-icon="inline-start" />
+                Reset PIN
+              </Button>
+            </div>
           )}
           <Button variant="outline" onClick={close}>Cancel</Button>
-          <Button onClick={save} disabled={busy} data-ok>Save</Button>
+          <Button onClick={save} disabled={busy} data-ok>{u ? "Save" : "Add staff"}</Button>
         </>
       }
     >
@@ -86,56 +144,38 @@ function StaffForm({ u, close }: { u: User | null; close: () => void }) {
             <Input id="sn" autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="sp">Phone number</FieldLabel>
+            <FieldLabel htmlFor="sp">Phone number (optional)</FieldLabel>
             <Input id="sp" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} />
           </Field>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field>
-            <FieldLabel htmlFor="se">Email</FieldLabel>
-            <Input id="se" type="email" autoComplete="off" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="spw">{signsIn ? "New password (leave empty to keep)" : "Password"}</FieldLabel>
-            <Input id="spw" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
-          </Field>
-        </div>
-        {!owner && <FieldDescription>They sign in with this email and password. Share the password with them yourself: no email is sent.</FieldDescription>}
-        {!owner && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field>
-              <FieldLabel htmlFor="sr">Role</FieldLabel>
-              <SimpleSelect id="sr" className="w-full" value={f.role} onChange={(v) => setF({ ...f, role: v as Role })} options={(Object.entries(ROLES) as [string, string][]).filter(([k]) => k !== "owner")} />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="ss">Store</FieldLabel>
-              <SimpleSelect id="ss" className="w-full" value={f.storeId} onChange={(storeId) => setF({ ...f, storeId })} options={S.stores.map((s) => [s.id, s.name])} />
-            </Field>
-          </div>
-        )}
-        {approver && (
-          <Field>
-            <FieldLabel htmlFor="spin">{u?.pin ? "New approval PIN (leave empty to keep)" : "4-digit approval PIN"}</FieldLabel>
-            <Input id="spin" type="password" inputMode="numeric" maxLength={4} autoComplete="new-password" value={f.pin} onChange={(e) => setF({ ...f, pin: e.target.value })} />
-            <FieldDescription>Typed at the till to approve discounts, refunds and stock counts.</FieldDescription>
-          </Field>
-        )}
+        <Field>
+          <FieldLabel htmlFor="sr">Role</FieldLabel>
+          <SimpleSelect id="sr" className="w-full" value={f.role} onChange={(v) => setF({ ...f, role: v as Role })} options={(Object.entries(ROLES) as [string, string][]).filter(([k]) => k !== "owner")} />
+          <FieldDescription>Someone who also works in another store gets a second ID there, with its own role.</FieldDescription>
+        </Field>
       </FieldGroup>
     </Modal>
   )
 }
 export const staffForm = (u: User | null) => openModal((close) => <StaffForm u={u} close={close} />)
 
+const SIGN_IN: Record<SignInState, [string, "success" | "warning" | "destructive"]> = {
+  ready: ["Active", "success"],
+  temp: ["Waiting for first sign-in", "warning"],
+  locked: ["Locked", "destructive"],
+  none: ["Needs a PIN reset", "warning"],
+}
+
 export function Staff() {
   useStore()
-  const me = db.me!
-  const list = db.S.users.slice().sort((a, b) => (a.role === "owner" ? -1 : 0) - (b.role === "owner" ? -1 : 0) || a.name.localeCompare(b.name))
+  const store = storeById(db.curStore)
+  const list = db.S.users.filter((u) => u.role !== "owner" && u.storeId === db.curStore).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
   const full = staffCount() >= LIMITS.staff
   return (
     <>
       <PageHeader
-        title="Staff accounts"
-        description={`${staffCount()} of ${LIMITS.staff} staff accounts used`}
+        title={`Staff of ${store?.name}`}
+        description={`${list.length} here. ${staffCount()} of ${LIMITS.staff} staff accounts used across your stores.`}
         actions={
           <Button onClick={() => staffForm(null)} disabled={full} title={full ? "Plan limit reached" : undefined} data-act="newStaff">
             <PlusIcon data-icon="inline-start" />
@@ -148,28 +188,32 @@ export function Staff() {
           <TableHeader>
             <TableRow>
               <TableHead>Name</TableHead>
+              <TableHead>Staff ID</TableHead>
               <TableHead>Role</TableHead>
-              <TableHead>Store</TableHead>
-              <TableHead>Email</TableHead>
               <TableHead>Phone</TableHead>
               <TableHead>Last sign-in</TableHead>
               <TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
-            {list.map((u) => (
-              <TableRow key={u.id} className="cursor-pointer" tabIndex={0} data-u={u.id} onClick={() => staffForm(u)} onKeyDown={onEnter(() => staffForm(u))}>
-                <TableCell>
-                  <b>{u.name}</b> {u.id === me.id && <span className="text-xs text-muted-foreground">(you)</span>}
-                </TableCell>
-                <TableCell>{ROLES[u.role]}</TableCell>
-                <TableCell>{u.role === "owner" ? "All stores" : storeById(u.storeId)?.name || "—"}</TableCell>
-                <TableCell>{u.email || <Badge variant="warning">No sign-in</Badge>}</TableCell>
-                <TableCell>{u.phone || ""}</TableCell>
-                <TableCell>{u.lastLogin ? fmtT(u.lastLogin) : "Never"}</TableCell>
-                <TableCell>{u.active ? <Badge variant="success">Active</Badge> : <Badge variant="secondary">Deactivated</Badge>}</TableCell>
+            {list.map((u) => {
+              const [label, tone] = SIGN_IN[signInState(u)]
+              return (
+                <TableRow key={u.id} className="cursor-pointer" tabIndex={0} data-u={u.id} onClick={() => staffForm(u)} onKeyDown={onEnter(() => staffForm(u))}>
+                  <TableCell className="font-medium">{u.name}</TableCell>
+                  <TableCell className="font-mono">{u.code}</TableCell>
+                  <TableCell>{ROLES[u.role]}</TableCell>
+                  <TableCell>{u.phone || ""}</TableCell>
+                  <TableCell>{u.lastLogin ? fmtT(u.lastLogin) : "Never"}</TableCell>
+                  <TableCell>{u.active ? <Badge variant={tone}>{label}</Badge> : <Badge variant="secondary">Deactivated</Badge>}</TableCell>
+                </TableRow>
+              )
+            })}
+            {!list.length && (
+              <TableRow>
+                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">No staff in this store yet.</TableCell>
               </TableRow>
-            ))}
+            )}
           </TableBody>
         </Table>
       </Section>
@@ -182,10 +226,10 @@ export function Staff() {
             </TableRow>
           </TableHeader>
           <TableBody className="[&_td]:whitespace-normal">
-            <TableRow><TableCell className="font-medium">Owner</TableCell><TableCell>Every store: sales, stock, money, reports, staff and settings.</TableCell></TableRow>
+            <TableRow><TableCell className="font-medium">Owner</TableCell><TableCell>Every store, one at a time: sales, stock, money, reports, staff and settings.</TableCell></TableRow>
             <TableRow><TableCell className="font-medium">Manager</TableCell><TableCell>Their store: checkout, sales, products, stock, expenses, customers, reports and activity. Approves discounts, refunds and stock counts.</TableCell></TableRow>
             <TableRow><TableCell className="font-medium">Cashier</TableCell><TableCell>Checkout, their own sales and customer details. Discounts and refunds need approval.</TableCell></TableRow>
-            <TableRow><TableCell className="font-medium">Stock Officer</TableCell><TableCell>Products list, receiving stock, stock counts and damaged, missing or expired stock.</TableCell></TableRow>
+            <TableRow><TableCell className="font-medium">Stock Officer</TableCell><TableCell>Products list, receiving stock, stock counts and damaged, missing or expired stock. Applying a count needs approval.</TableCell></TableRow>
           </TableBody>
         </Table>
       </Section>

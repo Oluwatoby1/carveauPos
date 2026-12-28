@@ -7,11 +7,14 @@ import type { Method, Product, Sale, SaleItem, State } from "./types"
 export function seed(): State {
   const s = migrate({ v: 1, sample: true, business: { name: "Bammy Stores", phone: "0803 123 4567", footer: "Thank you for shopping with us!" } })
   s.stores.push({ id: "st1", name: "Ikeja branch", address: "12 Allen Avenue, Ikeja, Lagos", phone: "0803 123 4567", createdAt: now() })
+  s.stores.push({ id: "st2", name: "Yaba branch", address: "30 Herbert Macaulay Way, Yaba, Lagos", phone: "0803 123 4568", createdAt: now() })
   s.users.push(
-    { id: "u1", name: "Bamidele Ade", email: "owner@bammy.test", phone: "0803 123 4567", role: "owner", storeId: null, pin: "1234", active: true },
-    { id: "u2", name: "Ngozi Okafor", email: "manager@bammy.test", phone: "0812 555 0101", role: "manager", storeId: "st1", pin: "2222", active: true },
-    { id: "u3", name: "Tunde Bakare", email: "cashier@bammy.test", phone: "0705 555 0102", role: "cashier", storeId: "st1", pin: "", active: true },
-    { id: "u4", name: "Aisha Bello", email: "stock@bammy.test", phone: "0909 555 0103", role: "stock", storeId: "st1", pin: "", active: true }
+    { id: "u1", name: "Bamidele Ade", email: "owner@bammy.test", phone: "0803 123 4567", role: "owner", storeId: null, active: true },
+    { id: "u2", name: "Ngozi Okafor", code: "IKEJA-1001", phone: "0812 555 0101", role: "manager", storeId: "st1", active: true },
+    { id: "u3", name: "Tunde Bakare", code: "IKEJA-1002", phone: "0705 555 0102", role: "cashier", storeId: "st1", active: true },
+    { id: "u4", name: "Aisha Bello", code: "IKEJA-1003", phone: "0909 555 0103", role: "stock", storeId: "st1", active: true },
+    // the same person in a second store: another ID, another role
+    { id: "u5", name: "Tunde Bakare", phone: "0705 555 0102", code: "YABA-2001", role: "manager", storeId: "st2", active: true }
   )
   const cats = ["Beverages", "Provisions", "Grains & flour", "Toiletries", "Snacks"].map((n) => ({ id: uid(), storeId: "st1", name: n }))
   s.categories.push(...cats)
@@ -36,6 +39,7 @@ export function seed(): State {
     { id: "c2", storeId: "st1", name: "Chinedu Eze", phone: "08075553333", createdAt: start }
   )
   s.seq.st1 = 0
+  s.seq.st2 = 0
   const sellers = ["u3", "u3", "u3", "u2"]
   const meths: Method[] = ["cash", "cash", "transfer", "transfer", "card", "cash"]
   for (let d = 6; d >= 0; d--) {
@@ -96,6 +100,13 @@ export function seed(): State {
     const at = new Date(+sod(new Date()) - d * DAY + 10 * 3600e3)
     if (at > new Date()) continue
     s.expenses.push({ id: uid(), storeId: "st1", date: dayKey(at), at: at.toISOString(), amount: a, category: c, description: desc, userId: "u2", image: null, history: [] })
+  }
+  const yaba = { id: uid(), storeId: "st2", name: "Beverages" }
+  s.categories.push(yaba)
+  for (const [i, r] of P.slice(0, 5).entries()) {
+    const p: Product = { id: uid(), storeId: "st2", name: r[0], categoryId: yaba.id, unit: r[2], cost: r[3], price: r[4], qty: r[5], low: 6, barcode: String(6150000000000 + i * 7919 + 13), createdAt: start }
+    s.products.push(p)
+    s.moves.push({ id: uid(), storeId: "st2", pid: p.id, at: start, userId: "u1", type: "opening", qty: r[5], after: r[5], note: "Setup upload" })
   }
   s.activity.sort((a, b) => (a.at < b.at ? -1 : 1))
   return s

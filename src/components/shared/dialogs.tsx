@@ -11,7 +11,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -25,6 +24,9 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
+import { SimpleSelect } from "@/components/shared/common"
+import { AuthError, approvers, checkApprovalPin } from "@/lib/auth"
+import { ROLES } from "@/lib/constants"
 import { can, db, flushPendingRemote, setModalProbe, syslog, useStore } from "@/lib/store"
 import type { User } from "@/lib/types"
 import { uiState } from "@/lib/ui-state"
@@ -176,81 +178,99 @@ export function ask(o: AskOptions): Promise<string | null> {
   })
 }
 
-/* ---------- approve: a manager or the owner types their own PIN ---------- */
-function ApproveDialog({ what, list, close, done }: { what: string; list: User[]; close: () => void; done: (u: User) => void }) {
+/* ---------- approve: a manager or the owner types their own PIN, or gets a request ---------- */
+function ApproveDialog({ what, list, close, done, onSend }: { what: string; list: User[]; close: () => void; done: (u: User) => void; onSend: () => void }) {
+  const [who, setWho] = React.useState(list[0]?.id || "")
   const [pin, setPin] = React.useState("")
+  const [busy, setBusy] = React.useState(false)
   const ref = React.useRef<HTMLInputElement>(null)
-  const go = () => {
-    const u = list.find((x) => x.pin && x.pin === pin)
-    if (!u) {
-      syslog("warn", "Approval PIN rejected", what, true)
-      toast.error("PIN not recognised for a manager or the owner")
+  const go = async () => {
+    const u = list.find((x) => x.id === who)
+    if (!u || busy) return
+    setBusy(true)
+    try {
+      await checkApprovalPin(u, pin)
+      done(u)
+    } catch (x) {
+      if (!(x instanceof AuthError)) console.error(x)
+      syslog("warn", "Approval PIN rejected", `${what} · ${u.name}`, true)
+      toast.error(x instanceof AuthError ? x.message : "Could not check the PIN")
+      setBusy(false)
       setPin("")
       ref.current?.focus()
-      return
     }
-    done(u)
   }
   return (
     <AlertDialog open onOpenChange={(x) => !x && close()}>
       <AlertDialogContent onEscapeKeyDown={() => close()}>
         <AlertDialogHeader>
           <AlertDialogTitle>Approval needed</AlertDialogTitle>
-          <AlertDialogDescription className="sr-only">{what} needs approval</AlertDialogDescription>
+          <AlertDialogDescription>{what} needs a manager or the owner to approve.</AlertDialogDescription>
         </AlertDialogHeader>
-        <Alert variant="warning">
-          <AlertDescription>{what} needs a manager or the owner to approve.</AlertDescription>
-        </Alert>
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="app">Manager or owner PIN</FieldLabel>
-            <Input
-              id="app"
-              ref={ref}
-              autoFocus
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={4}
-              value={pin}
-              onChange={(e) => setPin(e.target.value)}
-              onKeyDown={(e) => {
+        {list.length > 0 && (
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="apwho">Who is here to approve?</FieldLabel>
+              <SimpleSelect id="apwho" className="w-full" value={who} onChange={setWho} options={list.map((u) => [u.id, `${u.name} · ${ROLES[u.role]}`])} />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="app">Their PIN</FieldLabel>
+              <Input
+                id="app"
+                ref={ref}
+                autoFocus
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={4}
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+                onKeyDown={(e) => {
                   if (e.key !== "Enter") return
                   e.preventDefault()
                   go()
                 }}
-            />
-            <FieldDescription>Can approve: {list.map((u) => u.name).join(", ")}</FieldDescription>
-          </Field>
-        </FieldGroup>
+              />
+              <FieldDescription>They type it themselves. Nobody nearby? Send a request, and they can approve it on their own screen.</FieldDescription>
+            </Field>
+          </FieldGroup>
+        )}
         <AlertDialogFooter>
           <Button variant="outline" onClick={close}>
             Cancel
           </Button>
-          <Button onClick={go} data-ok>
-            Approve
+          <Button variant="secondary" onClick={onSend} data-send>
+            Send request
           </Button>
+          {list.length > 0 && (
+            <Button onClick={go} disabled={busy} data-ok>
+              Approve
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
   )
 }
-/** resolves with the approving user, or null when cancelled */
-export function approve(what: string): Promise<User | null> {
+/** resolves with the approving user, or null when cancelled or when a request is sent instead */
+export function approve(what: string, sendRequest: () => void): Promise<User | null> {
   return new Promise((res) => {
     if (can("approve")) return res(db.me)
-    const list = db.S.users.filter((u) => u.active && u.pin && (u.role === "owner" || (u.role === "manager" && u.storeId === db.curStore)))
     let finished = false
     openModal(
       (close) => (
         <ApproveDialog
           what={what}
-          list={list}
+          list={approvers()}
           close={close}
           done={(u) => {
             finished = true
             res(u)
             close()
+          }}
+          onSend={() => {
+            close()
+            sendRequest()
           }}
         />
       ),

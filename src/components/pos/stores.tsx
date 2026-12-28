@@ -5,6 +5,7 @@ import { PlusIcon } from "lucide-react"
 import { toast } from "sonner"
 import { PageHeader } from "@/components/shared/common"
 import { Modal, openModal } from "@/components/shared/dialogs"
+import { openStore } from "@/components/shared/open-store"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
@@ -12,8 +13,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table"
 import { LIMITS } from "@/lib/constants"
-import { N, range } from "@/lib/format"
-import { addStore, commit, db, log, metrics, products, stockState, switchStore, useStore } from "@/lib/store"
+import { addStore, commit, db, log, stockState, useStore } from "@/lib/store"
 import type { Store } from "@/lib/types"
 
 function StoreForm({ s, close }: { s: Store | null; close: () => void }) {
@@ -63,16 +63,9 @@ function StoreForm({ s, close }: { s: Store | null; close: () => void }) {
 }
 const storeForm = (s: Store | null) => openModal((close) => <StoreForm s={s} close={close} />)
 
-/** today's numbers for any store, computed against that store */
 function storeSummary(id: string) {
-  const cur = db.curStore
-  db.curStore = id
-  try {
-    const all = products()
-    return { sales: metrics(range("today")).sales, np: all.length, alerts: all.filter((p) => stockState(p) !== "ok").length }
-  } finally {
-    db.curStore = cur
-  }
+  const all = db.S.products.filter((p) => p.storeId === id && !p.archived)
+  return { np: all.length, alerts: all.filter((p) => stockState(p) !== "ok").length }
 }
 
 export function Stores() {
@@ -113,7 +106,6 @@ export function Stores() {
               <CardContent>
                 <Table>
                   <TableBody>
-                    <TableRow><TableCell>Sales today</TableCell><TableCell className="text-right tabular">{N(t.sales)}</TableCell></TableRow>
                     <TableRow><TableCell>Products</TableCell><TableCell className="text-right tabular">{t.np}</TableCell></TableRow>
                     <TableRow><TableCell>Stock alerts</TableCell><TableCell className="text-right tabular">{t.alerts}</TableCell></TableRow>
                     <TableRow><TableCell>Staff</TableCell><TableCell className="text-right tabular">{S.users.filter((u) => u.storeId === s.id && u.active).length}</TableCell></TableRow>
@@ -124,9 +116,8 @@ export function Stores() {
                 {!open && (
                   <Button
                     size="sm"
-                    onClick={() => {
-                      switchStore(s.id)
-                      router.push("/dashboard")
+                    onClick={async () => {
+                      if (await openStore(s.id)) router.push("/dashboard")
                     }}
                   >
                     Open this store

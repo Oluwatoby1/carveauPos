@@ -5,9 +5,10 @@ import { Modal, approve, ask, openModal } from "@/components/shared/dialogs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { METHODS } from "@/lib/constants"
-import { N, fmtT, isFramed, now, recNo, sum, uid, waPhone } from "@/lib/format"
+import { doRefund, pendingRefund, requestRefund } from "@/lib/approvals"
+import { N, fmtT, isFramed, recNo, sum, waPhone } from "@/lib/format"
 import { copyText, printReceipt, receiptText } from "@/lib/io"
-import { can, commit, customer, db, log, prod, uname } from "@/lib/store"
+import { can, commit, customer, db, syncTabs, uname } from "@/lib/store"
 import type { Sale } from "@/lib/types"
 
 export function ReceiptBox({ text }: { text: string }) {
@@ -22,7 +23,8 @@ function ReceiptDialog({ s, fresh, close }: { s: Sale; fresh: boolean; close: ()
   const t = receiptText(s)
   const cu = customer(s.customerId)
   const phone = cu && cu.phone ? waPhone(cu.phone) : ""
-  const canRefund = s.status === "completed" && (can("approve") || can("sales"))
+  const waiting = pendingRefund(s.id)
+  const canRefund = !waiting && s.status === "completed" && (can("approve") || can("sales"))
   return (
     <Modal
       title={fresh ? "Sale complete" : "Receipt " + recNo(s.no)}
@@ -80,6 +82,13 @@ function ReceiptDialog({ s, fresh, close }: { s: Sale; fresh: boolean; close: ()
           </AlertDescription>
         </Alert>
       )}
+      {waiting && (
+        <Alert variant="warning">
+          <AlertDescription>
+            {uname(waiting.by)} asked for a refund. It is waiting for approval, so do not give the money back yet.
+          </AlertDescription>
+        </Alert>
+      )}
       <ReceiptBox text={t} />
       {isFramed() ? (
         <p className="text-center text-xs text-muted-foreground">
@@ -112,19 +121,17 @@ export async function refundSale(s: Sale) {
   if (r == null) return
   let ap = db.me
   if (db.S.settings.approve.refund && !can("approve")) {
-    ap = await approve(`A refund of ${N(s.total)}`)
+    ap = await approve(`A refund of ${N(s.total)}`, () => {
+      if (!requestRefund(s, r)) return toast.error("A refund was already requested for this receipt")
+      toast("Request sent. Do not give the money back until it is approved.")
+    })
     if (!ap) return
   }
-  const me = db.me!
-  s.status = "refunded"
-  s.refund = { at: now(), by: me.id, reason: r, approvedBy: ap!.id }
-  for (const i of s.items) {
-    const p = prod(i.pid)
-    if (!p) continue
-    p.qty += i.qty
-    db.S.moves.push({ id: uid(), storeId: s.storeId, pid: p.id, at: s.refund.at, userId: me.id, type: "refund", qty: i.qty, after: p.qty, ref: s.no })
-  }
-  log("Refund", `Receipt ${recNo(s.no)} · ${N(s.total)}`, { reason: r, approvedBy: ap!.id })
+  syncTabs()
+  const sale = db.S.sales.find((x) => x.id === s.id)
+  if (!db.me || !sale) return
+  if (sale.status !== "completed") return toast.error("This sale is already refunded")
+  doRefund(sale, r, db.me.id, ap!.id)
   commit()
   toast("Refund recorded")
 }
