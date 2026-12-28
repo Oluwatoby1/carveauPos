@@ -1,21 +1,23 @@
 import { useSyncExternalStore } from "react"
 import { toast } from "sonner"
-
 import { auditDiff, resetAuditBase } from "./audit"
-import { APP_VERSION, CAN, ROLES, type Permission } from "./constants"
+import { APP_VERSION, CAN, LIMITS, ROLES, type Permission } from "./constants"
 import { fmtT, inR, isFramed, now, phoneOK, round2, sum, todayKey, uid, type Range } from "./format"
-import { seed } from "./seed"
-import type { Activity, Level, Product, State, SysEntry, User } from "./types"
-import { go } from "./router"
-import { cartState } from "./ui-state"
+import type { Activity, Level, Product, State, Store, SysEntry, User } from "./types"
+import { cartState, resetScreens } from "./ui-state"
 
 /* ---------- state ---------- */
-export const KEY = "carveau-pos-v1"
+/** the sample business; it keeps the storage key used before accounts existed */
+export const DEMO_BIZ = "demo"
+/** where a business's records are saved in this browser */
+export const dataKey = (biz: string) => (biz === DEMO_BIZ ? "carveau-pos-v1" : `carveau-pos-v1:${biz}`)
+const BIZ_KEY = "carveau-biz"
 const ME_KEY = "carveau-me"
 const STORE_KEY = "carveau-store"
 const SYS_MAX = 1000
 
 export const DEVICE = (() => {
+  if (typeof window === "undefined") return "" // module is also loaded on the server
   const ua = navigator.userAgent || ""
   const b = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser"
   const os = /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Windows/.test(ua) ? "Windows" : /Mac OS/.test(ua) ? "macOS" : /Linux/.test(ua) ? "Linux" : ""
@@ -27,6 +29,9 @@ export const DEVICE = (() => {
  * in place and then `commit()` saves them, writes the audit trail and re-renders.
  */
 export const db = {
+  /** id of the open business */
+  biz: "",
+  /** records of the open business; not set until someone signs in */
   S: null as unknown as State,
   me: null as User | null,
   curStore: "",
@@ -34,6 +39,12 @@ export const db = {
   storageOk: true,
   syncOk: null as boolean | null,
   inCommit: false,
+  /** make a user the signed-in one */
+  setUser(u: User | null) {
+    db.me = u
+    ssSet(ME_KEY, u ? u.id : null)
+    ssSet(BIZ_KEY, u ? db.biz : null)
+  },
 }
 
 let version = 0
@@ -48,8 +59,12 @@ const subscribe = (l: () => void) => {
     listeners.delete(l)
   }
 }
-/** re-render the calling component whenever records or the session change */
-export const useStore = () => useSyncExternalStore(subscribe, () => version)
+/** re-render the calling component whenever records or the session change.
+    Every screen must call this: layouts do not re-render the page inside them. */
+export const useStore = () => useSyncExternalStore(subscribe, () => version, () => 0)
+let booted = false
+/** true once boot() has restored the session; always false on the server */
+export const useBooted = () => useSyncExternalStore(subscribe, () => booted, () => false)
 
 /* ---------- storage ---------- */
 export function lsGet(k: string) {
@@ -110,12 +125,14 @@ export function syslog(level: Level, event: string, detail: unknown = "", save =
     }
   }
 }
-window.addEventListener("error", (e) =>
-  syslog("error", "Script error", `${e.message || "Unknown error"}${e.lineno ? " (line " + e.lineno + ")" : ""}`, true)
-)
-window.addEventListener("unhandledrejection", (e) =>
-  syslog("error", "Unhandled error", (e.reason && (e.reason.message || String(e.reason))) || "Unknown", true)
-)
+function captureErrors() {
+  window.addEventListener("error", (e) =>
+    syslog("error", "Script error", `${e.message || "Unknown error"}${e.lineno ? " (line " + e.lineno + ")" : ""}`, true)
+  )
+  window.addEventListener("unhandledrejection", (e) =>
+    syslog("error", "Unhandled error", (e.reason && (e.reason.message || String(e.reason))) || "Unknown", true)
+  )
+}
 
 /* ---------- saving & online sync ---------- */
 interface RemoteDoc {
@@ -151,12 +168,12 @@ export function commit() {
     }
     db.S.savedAt = now()
     json = JSON.stringify(db.S)
-    const ok = lsSet(KEY, json)
+    const ok = lsSet(dataKey(db.biz), json)
     if (ok !== db.storageOk) {
       db.storageOk = ok
       syslog(ok ? "info" : "error", ok ? "Browser storage working again" : "Browser storage unavailable", ok ? "" : "Records are not being saved on this device. Check private browsing or free up space.")
       json = JSON.stringify(db.S)
-      lsSet(KEY, json)
+      lsSet(dataKey(db.biz), json)
     }
     if (!ok) db.syncNote = "Not saved: browser storage is off"
   } finally {
@@ -195,7 +212,9 @@ const snapVal = (s: unknown): { json?: string; at?: string } | null => {
   return (x.data !== undefined ? x.data : s) as { json?: string; at?: string }
 }
 
-export async function connectDB() {
+async function connectDB() {
+  const biz = db.biz
+  dbDoc = null
   try {
     const rt = claudeRuntime()
     if (!rt || typeof rt.use !== "function") {
@@ -207,14 +226,15 @@ export async function connectDB() {
       syslog("warn", "Online sync not available", "Not signed in or not granted. Saving on this device only.")
       return
     }
-    const doc = remoteDb.doc("pos/state")
+    const doc = remoteDb.doc(biz === DEMO_BIZ ? "pos/state" : `pos/${biz}`)
     const timer = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 10000))
     const remote = snapVal(await Promise.race([doc.get(), timer]))
+    if (db.biz !== biz) return // someone signed in to another business meanwhile
     dbDoc = doc
     if (remote && remote.json && (!db.S.savedAt || (remote.at && remote.at > db.S.savedAt))) {
       db.S = migrate(JSON.parse(remote.json))
       lastJSON = remote.json
-      lsSet(KEY, remote.json)
+      lsSet(dataKey(db.biz), remote.json)
       resetAuditBase()
       refreshMe()
       syslog("info", "Loaded newer records from online copy", `Saved ${fmtT(remote.at || now())}`)
@@ -226,7 +246,7 @@ export async function connectDB() {
     if (typeof doc.onSnapshot === "function")
       doc.onSnapshot((sn) => {
         const v = snapVal(sn)
-        if (!v || !v.json || v.json === lastJSON || (db.S.savedAt && v.at && v.at <= db.S.savedAt)) return
+        if (db.biz !== biz || !v || !v.json || v.json === lastJSON || (db.S.savedAt && v.at && v.at <= db.S.savedAt)) return
         lastJSON = v.json
         if (isModalOpen()) {
           pendingRemote = v.json
@@ -249,7 +269,7 @@ export function flushPendingRemote() {
 }
 function applyRemote(json: string) {
   db.S = migrate(JSON.parse(json))
-  lsSet(KEY, json)
+  lsSet(dataKey(db.biz), json)
   resetAuditBase()
   refreshMe()
   syslog("info", "Records updated from another device")
@@ -260,7 +280,7 @@ export function refreshMe() {
   if (db.me) {
     const id = db.me.id
     db.me = db.S.users.find((u) => u.id === id && u.active) || null
-    if (!db.me) ssSet(ME_KEY, null)
+    if (!db.me) db.setUser(null)
   }
 }
 
@@ -281,13 +301,14 @@ const ownerStore = () => {
   return db.S.stores.find((s) => s.id === saved) ? (saved as string) : db.S.stores[0]?.id || ""
 }
 export function signIn(u: User) {
-  db.me = u
+  resetScreens()
+  db.setUser(u)
   u.lastLogin = now()
-  ssSet(ME_KEY, u.id)
   db.curStore = u.role === "owner" ? ownerStore() : u.storeId || ""
   log("Signed in", ROLES[u.role], { storeId: db.curStore })
   syslog("info", "Session started", `${u.name} · ${ROLES[u.role]}`)
   commit()
+  connectDB()
 }
 export function signOut() {
   if (db.me) {
@@ -295,11 +316,9 @@ export function signOut() {
     syslog("info", "Session ended", db.me.name)
     commit()
   }
-  db.me = null
-  ssSet(ME_KEY, null)
+  db.setUser(null)
   cartState.reset()
   notify()
-  go("")
 }
 export function switchStore(id: string) {
   db.curStore = id
@@ -307,35 +326,60 @@ export function switchStore(id: string) {
   cartState.reset()
   notify()
 }
-/** sign in as a user without a PIN (sample data loaded by the owner) */
-export function setSessionUser(id: string, storeId: string) {
-  db.me = db.S.users.find((u) => u.id === id) || null
-  db.curStore = storeId
-  ssSet(ME_KEY, db.me ? id : null)
-}
-
-export function boot() {
-  let saved: State | null = null
-  try {
-    saved = JSON.parse(lsGet(KEY) || "null")
-  } catch {
-    /* ignore */
-  }
-  db.S = saved && saved.users ? migrate(saved as unknown as Record<string, unknown>) : seed()
+/** make a business's records the open ones */
+function setRecords(biz: string, s: State) {
+  db.biz = biz
+  db.S = s
   db.S.syslog.push(...sysQueue)
   sysQueue = []
   resetAuditBase()
-  const kb = Math.round(JSON.stringify(db.S).length / 1024)
-  syslog("info", "App started", `Version ${APP_VERSION} · ${kb} KB of records · ${isFramed() ? "inside a viewer" : "own browser tab"}`)
-  if (kb > 3000) syslog("warn", "Records are getting large", `${kb} KB: consider exporting and archiving old data`)
-  if (!saved) commit()
-  const mid = ssGet(ME_KEY)
-  const u = mid && db.S.users.find((x) => x.id === mid && x.active)
-  if (u) {
-    db.me = u
-    db.curStore = u.role === "owner" ? ownerStore() : u.storeId || ""
+}
+/** load a saved business; false when its records are not in this browser */
+export function openBusiness(biz: string) {
+  let saved: State | null = null
+  try {
+    saved = JSON.parse(lsGet(dataKey(biz)) || "null")
+  } catch {
+    /* unreadable */
   }
-  connectDB()
+  if (!saved?.users) return false
+  setRecords(biz, migrate(saved as unknown as Record<string, unknown>))
+  return true
+}
+/** open a brand-new business; the first commit() saves it */
+export const createBusiness = (biz: string, s: State) => setRecords(biz, s)
+
+/** restore the session after a refresh; runs once, in the browser */
+export function boot() {
+  if (booted) return
+  booted = true
+  captureErrors()
+  const biz = ssGet(BIZ_KEY)
+  const mid = ssGet(ME_KEY)
+  if (biz && mid && openBusiness(biz)) {
+    const u = db.S.users.find((x) => x.id === mid && x.active)
+    if (u) {
+      db.me = u
+      db.curStore = u.role === "owner" ? ownerStore() : u.storeId || ""
+      const kb = Math.round(JSON.stringify(db.S).length / 1024)
+      syslog("info", "App started", `Version ${APP_VERSION} · ${kb} KB of records · ${isFramed() ? "inside a viewer" : "own browser tab"}`)
+      if (kb > 3000) syslog("warn", "Records are getting large", `${kb} KB: consider exporting and archiving old data`)
+      connectDB()
+    }
+  }
+  notify()
+}
+
+/** add a store to the open business; false when the plan is full */
+export function addStore(d: { name: string; address: string; phone: string }) {
+  if (db.S.stores.length >= LIMITS.stores) return false
+  const s: Store = { id: uid(), createdAt: now(), name: d.name.trim(), address: d.address.trim(), phone: d.phone.trim() }
+  db.S.stores.push(s)
+  db.S.seq[s.id] = 0
+  if (!db.curStore) db.curStore = s.id
+  log("Store added", s.name, { storeId: s.id })
+  commit()
+  return true
 }
 
 /* ---------- lookups ---------- */

@@ -1,12 +1,12 @@
-# Carveau POS (React)
+# CarveauPOS
 
-Point of sale for Bammy Stores. It covers checkout, sales, products, stock, expenses, customer credit, reports, staff, stores, audit and system logs, and settings.
+Point of sale for businesses with one or more stores. It covers accounts, checkout, sales, products, stock, expenses, customer credit, reports, staff, stores, audit and system logs, and settings.
 
-This is the React version of the original single-file app in `../src`. Every screen and feature has been carried over. It is built with Vite, React 19, TypeScript, Tailwind CSS v4 and [shadcn/ui](https://ui.shadcn.com) (Radix base, lucide icons).
+This is the Next.js version of the original single-file app in `../src`. Every screen and feature has been carried over. It is built with Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS v4 and [shadcn/ui](https://ui.shadcn.com) (Radix base, lucide icons).
 
 ## Requirements
 
-- **Node.js 20.19+ or 22.12+.** Vite 8 needs this. Older Node versions show a warning and can fail to load Vite's native bundler.
+- **Node.js 20.19+ or 22.12+**
 - npm
 
 The project includes an `.nvmrc` that points to the current Node LTS release. If you use [nvm](https://github.com/nvm-sh/nvm), run `nvm use` in this folder before the commands below (or `nvm install` the first time).
@@ -23,81 +23,95 @@ npm run dev
 
 | Command | What it does |
 | --- | --- |
-| `npm run dev` | Start the dev server with hot reload |
-| `npm run build` | Type-check, then build to `dist/` (an `index.html` plus assets) |
-| `npm run build:single` | Build one self-contained `dist-single/index.html` that you can open from disk or host anywhere, like the original app (it uses `#sell`-style URLs) |
-| `npm run preview` | Serve the built `dist/` locally |
+| `npm run dev` | Start the dev server at http://localhost:3000 |
+| `npm run build` | Type-check and build for production |
+| `npm start` | Serve the production build |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Type-check only |
 
-## Sample sign-in PINs
+## Accounts and signing in
 
-The app starts with sample data loaded. Clear it in **Settings → Backup & data** before real use.
+- A business signs up at `/signup` with an email and password. That person is the **owner**.
+- `/onboarding` then asks for the first store and, optionally, staff. More can be added under **Stores** and **Staff**.
+- The owner gives each staff member an email, password, role and store. Everyone signs in at `/`.
+- Owners and managers also have a 4-digit **approval PIN**, typed at the till to approve discounts, refunds and stock counts. It is not used to sign in.
 
-| Person | Role | PIN |
+**This is a stand-in until the backend exists.** Accounts and records are kept in one browser, so an account made on one device does not work on another. No emails are sent, so there is no email verification, staff invitation or password reset. All account code is in `src/lib/auth.ts`, the file to connect to the API.
+
+Signing in needs `https` or `localhost`, because browsers only allow password hashing there. To test from a phone, use `npx next dev --experimental-https`.
+
+### Demo store
+
+The sign-in page has buttons for these accounts. The password for all of them is `demo1234`.
+
+| Role | Email | Approval PIN |
 | --- | --- | --- |
-| Bamidele Ade | Owner | 1234 |
-| Ngozi Okafor | Manager (Ikeja) | 2222 |
-| Tunde Bakare | Cashier (Ikeja) | 3333 |
-| Aisha Bello | Stock officer (Ikeja) | 4444 |
+| Owner | owner@bammy.test | 1234 |
+| Manager | manager@bammy.test | 2222 |
+| Cashier | cashier@bammy.test | none |
+| Stock officer | stock@bammy.test | none |
 
 ## Where things live
 
 ```
 src/
-  main.tsx              loads saved data, then renders the app inside the theme provider
-  App.tsx               picks the screen from the URL (/sell, /products …), permission checks, toasts, dialog host
-  index.css             theme tokens (brand teal, warning, success), print styles
-  lib/
+  app/                  URLs only: each page.tsx is a few lines that load a component
+    layout.tsx          page skeleton, theme script, print area
+    globals.css         theme tokens (brand teal, warning, success), print styles
+    not-found.tsx       sends unknown addresses home
+    (auth)/             sign-in (/), /signup, /onboarding
+    (pos)/              signed-in screens, one folder per URL (/sell, /products …)
+      layout.tsx        sign-in and permission checks, sidebar and header
+      error.tsx         shown when a screen crashes
+  components/
+    auth/               sign-in, sign-up and onboarding
+    pos/                one file per POS screen, plus the receipt, customer and product dialogs
+    layout/             providers, sidebar and header, permission guard, theme, logo
+    shared/             used by many screens: page header, filter bars, ask() and approve()
+    ui/                 shadcn components (added with the shadcn CLI)
+  hooks/
+    use-mobile.ts       true on phone-sized screens
+  lib/                  no UI in here, except the icons in screens.ts
+    auth.ts             accounts: sign-up, sign-in, passwords (replace with API calls)
+    store.ts            the data store: commit/save/sync, session, lookups, metrics
+    screens.ts          every screen's title, permission and menu icon
     types.ts            data types (Product, Sale, Customer …)
-    constants.ts        roles, permissions, units, payment methods, limits
-    store.ts            the data store: commit/save/sync, sign-in, lookups, metrics
+    constants.ts        app name, roles, permissions, units, payment methods, limits
     audit.ts            tamper-evident audit chain (hash-linked change log)
     seed.ts             sample data
     io.ts               receipts, printing, downloads, copy to clipboard
     format.ts           money, dates, CSV, phone helpers
     ui-state.ts         screen state kept across navigation (cart, filters, tabs)
-    router.ts           URL routing: useView(), go(), href()
-  components/
-    ui/                 shadcn components (added with the shadcn CLI)
-    app-shell.tsx       sidebar, header, store picker, theme toggle
-    dialogs.tsx         dialog stack: openModal(), ask(), approve() (manager PIN)
-    common.tsx          page header, stat cards, stock badges, filter bars, selects
-    *-dialog(s).tsx     receipt, customer and product dialogs
-  views/                one file per screen
 ```
 
 ### How data flows
 
 - All records are kept in one object, `db.S`.
-- Each change edits it and then calls `commit()`. Commit records the change in the audit chain, saves to `localStorage` under the key `carveau-pos-v1`, syncs online when that is available, and re-renders. Components subscribe through `useStore()`.
+- Each change edits it and then calls `commit()`. Commit records the change in the audit chain, saves to `localStorage` under a separate key for each business, syncs online when that is available, and re-renders. Components subscribe through `useStore()`. Every screen must call it, or it will not update after a `commit()`.
 - Dialogs are opened from code: `ask()` and `approve()` return promises, just as the original app's helpers did.
 
 ## URLs and hosting
 
-Each screen has its own address: `/sell`, `/products`, `/settings` and so on. Links, the back button and bookmarks all work. Old `/#sell` bookmarks redirect to `/sell`.
+Each screen has its own address: `/sell`, `/products`, `/settings` and so on. Old `/#sell` bookmarks still work for signed-in users.
 
-The server must answer **every path** with `index.html`, or refreshing on `/sell` gives "404 Not Found". The dev and preview servers (`npm run dev`, `npm run preview`) already do this. When you deploy `dist/`, add a fallback rule:
+Host it anywhere that runs Next.js: Vercel, or any Node server with `npm run build` and `npm start`.
 
-| Host | Rule |
-| --- | --- |
-| Netlify | a `public/_redirects` file with the line `/*  /index.html  200` |
-| Vercel | `vercel.json`: `{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }` |
-| nginx | `location / { try_files $uri /index.html; }` |
-| Apache | `FallbackResource /index.html` in `.htaccess` |
+If the app lives in a sub-folder, such as `example.com/pos/`, set `BASE_PATH=/pos` when you build and when you start it.
 
-If the app lives in a sub-folder, such as `example.com/pos/`, build with `BASE_PATH=/pos/ npm run build`.
+Screens render only in the browser, because records and the session are kept there. Code that uses `window` or `localStorage` must run inside a component, an event handler or `boot()`, not when a file is first loaded.
 
-If you can't add a fallback rule (a plain file host, or opening the file from a USB stick), use `npm run build:single` instead. That version keeps `#sell`-style URLs, which need no server setup.
+### Removing a screen
+
+Delete its folder in `app/(pos)/`, its file in `components/pos/`, its entries in `lib/screens.ts` and its key in `NAVGROUPS` in `components/layout/app-shell.tsx`. Then run `npm run typecheck`, and search for links to its URL.
 
 ## Notes
 
-- **Saved data.** Records stay in the browser on this device. Download a backup regularly from **Settings → Backup & data**. Backups use the same format as the original app, so a backup from the original restores here.
+- **Saved data.** Records stay in the browser on this device. Download a backup regularly from **Settings → Backup & data**. Backups use the same format as the original app, so a backup from the original restores here. Records belong to one web address, so changing the domain or port starts empty: download a backup first, then restore it at the new address. Backups never contain passwords.
 - **Printing.** Receipts print through the browser, sized to the paper width set in **Settings → Receipt printer**. When the app runs inside a frame that blocks printing, it downloads a print-ready file instead.
 - **Theme.** Light, dark or system, set from the header button or **Settings → Appearance**.
 - **What changed from the original:**
   - Built from shadcn components.
-  - Screens have their own paths (`/sell`) instead of `#sell`, except in the single-file build.
+  - Screens have their own paths (`/sell`) instead of `#sell`.
   - Wide tables scroll sideways on phones instead of stacking.
   - The "d" keyboard shortcut for the theme was removed.
   - Version 2.0.0.

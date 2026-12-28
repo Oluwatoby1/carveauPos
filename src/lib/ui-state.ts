@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react"
-
 import type { PeriodKind } from "./constants"
 import type { Cart, LossType, Method, MoveType } from "./types"
 import { todayKey } from "./format"
@@ -22,7 +21,7 @@ export function uiState<T>(initial: T) {
       listeners.delete(l)
     }
   }
-  const use = () => [useSyncExternalStore(subscribe, get), set] as const
+  const use = () => [useSyncExternalStore(subscribe, get, get), set] as const
   return { get, set, use, reset: () => set(initial) }
 }
 
@@ -71,3 +70,9 @@ export const auditFilter = uiState({
 export const auditCheck = uiState<{ ok: boolean; text: string } | null>(null)
 export const sysFilter = uiState({ level: "", q: "" })
 export const settingsTab = uiState("general")
+
+/** forget the cart, filters and drafts, so the next person signing in starts clean */
+export function resetScreens() {
+  const all = [cartState, posFilter, salesFilter, productFilter, stockUI, countDraft, expenseMonth, customerQuery, reportFilter, activityFilter, auditFilter, auditCheck, sysFilter, settingsTab]
+  all.forEach((s) => s.reset())
+}

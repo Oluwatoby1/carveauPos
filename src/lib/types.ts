@@ -14,9 +14,12 @@ export type Level = "info" | "warn" | "error"
 export interface User {
   id: string
   name: string
+  /** what they sign in with; see lib/auth.ts */
+  email?: string
   phone?: string
   role: Role
   storeId: string | null
+  /** approval PIN, for the owner and managers; "" when not set */
   pin: string
   active: boolean
   lastLogin?: string

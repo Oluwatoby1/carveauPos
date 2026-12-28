@@ -25,7 +25,7 @@ const IGNORE: Record<string, string[]> = { users: ["lastLogin"], sales: ["prints
 const CREATE_SKIP = ["at", "storeId", "userId", "no", "status", "history", "createdAt", "received", "change", "subtotal"]
 const FLABEL: Record<string, string> = {
   qty: "quantity", cost: "cost price", price: "selling price", low: "low-stock level", categoryId: "category", storeId: "store", pin: "PIN", role: "role",
-  active: "active", archived: "archived", barcode: "barcode", unit: "unit", name: "name", phone: "phone", amount: "amount", date: "date", category: "category",
+  active: "active", archived: "archived", barcode: "barcode", unit: "unit", name: "name", email: "email", phone: "phone", amount: "amount", date: "date", category: "category",
   description: "description", image: "receipt photo", method: "payment", total: "total", discount: "discount", items: "items", customerId: "customer", due: "due date",
   deposit: "paid now", owed: "owed", status: "status", footer: "receipt message", lowDefault: "default low-stock level", address: "address", approvedBy: "approved by", ref: "reference",
 }
