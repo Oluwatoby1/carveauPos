@@ -14,13 +14,14 @@ export type Level = "info" | "warn" | "error"
 export interface User {
   id: string
   name: string
-  /** what they sign in with; see lib/auth.ts */
+  /** owners sign in with this; see lib/auth.ts */
   email?: string
+  /** staff sign in with this ID, such as IKEJA-4827; it never changes or moves to someone else */
+  code?: string
   phone?: string
   role: Role
+  /** the one store a staff ID works in; null for the owner */
   storeId: string | null
-  /** approval PIN, for the owner and managers; "" when not set */
-  pin: string
   active: boolean
   lastLogin?: string
 }
@@ -79,6 +80,8 @@ export interface Cart {
   due: string
   deposit: string
   ref: string
+  /** a discount up to this amount was approved through a request */
+  approved?: { by: string; amount: number }
 }
 
 export interface Sale {
@@ -197,6 +200,35 @@ export interface SysEntry {
   device: string
 }
 
+export interface CountRow {
+  pid: string
+  name: string
+  /** counted minus system quantity */
+  diff: number
+}
+
+/** a cashier or stock officer asking a manager or the owner to agree; see lib/approvals.ts */
+export interface Approval {
+  id: string
+  storeId: string
+  kind: "refund" | "discount" | "count"
+  title: string
+  reason: string
+  at: string
+  by: string
+  status: "pending" | "approved" | "rejected" | "cancelled"
+  amount?: number
+  saleId?: string
+  heldId?: string
+  rows?: CountRow[]
+  decidedBy?: string
+  decidedAt?: string
+  /** why it was rejected */
+  note?: string
+  /** the person who asked has been told the answer */
+  seen?: boolean
+}
+
 export interface Settings {
   approve: { discount: boolean; refund: boolean; count: boolean }
   lowDefault: number
@@ -218,6 +250,7 @@ export interface State {
   expenses: Expense[]
   customers: Customer[]
   repayments: Repayment[]
+  approvals: Approval[]
   activity: Activity[]
   audit: AuditEntry[]
   syslog: SysEntry[]

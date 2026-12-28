@@ -2,6 +2,7 @@
 import * as React from "react"
 import { CheckIcon, CopyIcon, DownloadIcon, MonitorIcon, MoonIcon, PrinterIcon, SunIcon, UploadIcon } from "lucide-react"
 import { toast } from "sonner"
+import { AccountSettings } from "@/components/pos/settings-account"
 import { PageHeader, Section, SimpleSelect } from "@/components/shared/common"
 import { ask } from "@/components/shared/dialogs"
 import { useTheme, type Theme } from "@/components/layout/theme-provider"
@@ -26,6 +27,7 @@ import { cn } from "@/lib/utils"
 
 const SET_TABS: [string, string][] = [
   ["general", "General"],
+  ["account", "Your account"],
   ["approvals", "Approvals"],
   ["printer", "Receipt printer"],
   ["appearance", "Appearance"],
@@ -99,7 +101,7 @@ function Approvals() {
     ["count", "Applying a stock count that changes quantities"],
   ]
   return (
-    <Section title="Actions that need approval" description="When a cashier or stock officer does these, a manager or the owner must enter their PIN.">
+    <Section title="Actions that need approval" description="When a cashier or stock officer does these, a manager or the owner must type their PIN on that screen, or approve a request from their own.">
       <FieldSet>
         <FieldLegend variant="label" className="sr-only">Actions that need approval</FieldLegend>
         <FieldGroup className="gap-3">
@@ -239,7 +241,7 @@ async function backupRestore() {
     auditAdd("system", null, "restored", "All records", [{ f: "records", from: "—", to: "replaced from backup" }], "Backup restored", null)
     syslog("warn", "Backup restored", `By ${db.me!.name}`)
     commit()
-    toast("Backup restored. Staff who are new here need a password, set in Staff.")
+    toast("Backup restored. Staff who cannot sign in need a PIN reset, in Staff.")
   } catch {
     syslog("warn", "Backup restore failed", "Invalid backup text", true)
     toast.error("That is not a valid backup")
@@ -263,7 +265,7 @@ async function clearAll() {
   if (r == null) return
   if (r.toUpperCase() !== word) return toast.error("Not confirmed")
   const owner = S.users.find((u) => u.role === "owner")!
-  for (const k of ["categories", "products", "sales", "moves", "expenses", "customers", "repayments", "activity"] as const) (S[k] as unknown[]) = []
+  for (const k of ["categories", "products", "sales", "moves", "expenses", "customers", "repayments", "approvals", "activity"] as const) (S[k] as unknown[]) = []
   const wasSample = S.sample
   S.users = [owner]
   S.seq = {}
@@ -354,6 +356,7 @@ export function Settings() {
       </Tabs>
       <div className="grid max-w-3xl gap-4">
         {t === "general" && <General key={db.S.business.name} />}
+        {t === "account" && <AccountSettings />}
         {t === "approvals" && <Approvals />}
         {t === "printer" && <Printer />}
         {t === "appearance" && <Appearance />}

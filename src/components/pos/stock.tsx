@@ -9,9 +9,10 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { doCount, requestCount } from "@/lib/approvals"
 import { LOSS, MOVE } from "@/lib/constants"
 import { N, fmtT, now, num, recNo, sum, uid } from "@/lib/format"
-import { can, catName, commit, db, log, prod, products, stockState, uname, useStore } from "@/lib/store"
+import { can, catName, commit, db, log, prod, products, stockState, syncTabs, uname, useStore } from "@/lib/store"
 import type { LossType, MoveType, Product } from "@/lib/types"
 import { countDraft, stockUI } from "@/lib/ui-state"
 
@@ -153,18 +154,19 @@ async function applyCount() {
     ok: "Apply count",
   })
   if (r == null) return
+  const rows = diffs.map((p) => ({ pid: p.id, name: p.name, diff: Math.max(0, Math.floor(num(draft.vals[p.id]))) - p.qty }))
   let ap = db.me
   if (db.S.settings.approve.count && !can("approve")) {
-    ap = await approve("Changing stock to match the count")
+    ap = await approve("Changing stock to match the count", () => {
+      requestCount(rows, r)
+      countDraft.set(null)
+      toast("Request sent. Stock changes once it is approved.")
+    })
     if (!ap) return
   }
-  for (const p of diffs) {
-    const c = Math.max(0, Math.floor(num(draft.vals[p.id])))
-    const d = c - p.qty
-    p.qty = c
-    db.S.moves.push({ id: uid(), storeId: db.curStore, pid: p.id, at: now(), userId: db.me!.id, type: "count", qty: d, after: c, note: r, approvedBy: ap!.id })
-  }
-  log("Stock count applied", `${diffs.length} products adjusted: ${diffs.map((p) => p.name).slice(0, 4).join(", ")}${diffs.length > 4 ? "…" : ""}`, { reason: r, approvedBy: ap!.id })
+  syncTabs()
+  if (!db.me) return
+  doCount(rows, db.curStore, r, db.me.id, ap!.id)
   countDraft.set(null)
   commit()
   toast("Stock updated to match the count")

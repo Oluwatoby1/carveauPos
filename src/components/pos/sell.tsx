@@ -17,9 +17,10 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Separator } from "@/components/ui/separator"
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { dropHeldRequest, forHeld, requestDiscount } from "@/lib/approvals"
 import { METHODS } from "@/lib/constants"
 import { N, fmtT, now, num, recNo, round2, sum, todayKey, uid } from "@/lib/format"
-import { can, catName, categories, commit, creditReady, customer, customers, db, dropHeld, log, prod, products, uname, useStore } from "@/lib/store"
+import { can, catName, categories, commit, creditReady, customer, customers, db, dropHeld, heldSales, log, prod, products, syncTabs, uname, useStore } from "@/lib/store"
 import type { Cart, Method, Product, Sale } from "@/lib/types"
 import { cartState, newCart, posFilter } from "@/lib/ui-state"
 import { cn } from "@/lib/utils"
@@ -59,14 +60,21 @@ function tileList(q: string, cat: string) {
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
+function notEnough(cart: Cart) {
+  for (const l of cart.lines) {
+    const p = prod(l.pid)
+    if (!p || l.qty > p.qty) return `Not enough ${p ? p.name : "stock"} left`
+  }
+  return ""
+}
+
 async function complete() {
+  syncTabs()
   const cart = getCart()
   const c = calc(cart)
   if (!cart.lines.length) return toast.error("Add products first")
-  for (const l of cart.lines) {
-    const p = prod(l.pid)
-    if (!p || l.qty > p.qty) return toast.error(`Not enough ${p ? p.name : "stock"} left`)
-  }
+  const short = notEnough(cart)
+  if (short) return toast.error(short)
   if (cart.method === "cash" && cart.received !== "" && c.received < c.total) return toast.error("Amount received is less than the total")
   if (cart.method === "credit") {
     if (!cart.customerId) return toast.error("Choose the customer buying on credit")
@@ -81,12 +89,19 @@ async function complete() {
   }
   let approvedBy: string | null = null
   if (c.discount > 0 && db.S.settings.approve.discount && !can("approve")) {
-    const a = await approve(`A discount of ${N(c.discount)}`)
-    if (!a) return
-    approvedBy = a.id
+    if (cart.approved && c.discount <= cart.approved.amount) approvedBy = cart.approved.by
+    else {
+      const a = await approve(`A discount of ${N(c.discount)}`, () => sendDiscount(cart))
+      if (!a) return
+      approvedBy = a.id
+      syncTabs() // stock may have sold in another tab while the PIN was typed
+      const gone = notEnough(cart)
+      if (gone) return toast.error(gone)
+    }
   }
+  if (!db.me) return
   const S = db.S
-  const me = db.me!
+  const me = db.me
   const cur = db.curStore
   S.seq[cur] = (S.seq[cur] || 0) + 1
   const sale: Sale = {
@@ -119,6 +134,16 @@ async function complete() {
   commit()
   setCart(newCart())
   showReceipt(sale, true)
+}
+
+/** the sale waits under "Held sales" until a manager or the owner answers */
+async function sendDiscount(cart: Cart) {
+  const c = calc(cart)
+  const reason = await ask({ title: `Ask for a discount of ${N(c.discount)}`, text: "The sale is held, so you can serve the next customer. Resume it once the discount is approved.", label: "Reason", required: true, ok: "Send request" })
+  if (reason == null) return
+  requestDiscount(cart, c.total, c.discount, reason)
+  setCart(newCart())
+  toast("Request sent. The sale is on hold.")
 }
 
 function hold() {
@@ -156,9 +181,10 @@ async function clearAll() {
 
 function HeldDialog({ close }: { close: () => void }) {
   useStore()
-  const held = db.S.sales.filter((s) => s.storeId === db.curStore && s.status === "held").sort((a, b) => (a.at < b.at ? 1 : -1))
+  const held = heldSales().sort((a, b) => (a.at < b.at ? 1 : -1))
   const resume = (h: Sale) => {
     if (getCart().lines.length) return toast.error("Finish or hold the current sale first")
+    if (forHeld(h.id)?.status === "pending") return toast.error("Wait for the discount to be approved")
     setCart({ ...newCart(), ...h.cart!, lines: h.cart!.lines.filter((l) => prod(l.pid)) })
     dropHeld(h.id)
     log("Held sale resumed", N(h.total))
@@ -169,6 +195,7 @@ function HeldDialog({ close }: { close: () => void }) {
     close()
     const r = await ask({ title: "Cancel held sale?", label: "Reason", required: true, ok: "Cancel sale", danger: true })
     if (r == null) return
+    dropHeldRequest(h.id)
     dropHeld(h.id)
     log("Sale cancelled", `Held sale · ${N(h.total)}`, { reason: r })
     commit()
@@ -178,23 +205,32 @@ function HeldDialog({ close }: { close: () => void }) {
       {held.length ? (
         <Table>
           <TableBody>
-            {held.map((h) => (
+            {held.map((h) => {
+              const ask = forHeld(h.id)
+              const waiting = ask?.status === "pending"
+              return (
               <TableRow key={h.id}>
                 <TableCell>
                   {fmtT(h.at)}
                   <div className="text-xs text-muted-foreground">
                     {uname(h.userId)} · {sum(h.cart!.lines, "qty")} items
                   </div>
+                  {ask && ask.status !== "cancelled" && (
+                    <Badge variant={waiting ? "warning" : ask.status === "approved" ? "success" : "destructive"}>
+                      Discount {waiting ? "waiting for approval" : ask.status}
+                    </Badge>
+                  )}
                 </TableCell>
                 <TableCell className="text-right tabular">{N(h.total)}</TableCell>
                 <TableCell className="text-right">
                   <div className="flex justify-end gap-2">
-                    <Button size="sm" onClick={() => resume(h)} data-res>Resume</Button>
+                    <Button size="sm" onClick={() => resume(h)} disabled={waiting} data-res>Resume</Button>
                     <Button size="sm" variant="destructive" onClick={() => cancel(h)} data-del>Cancel</Button>
                   </div>
                 </TableCell>
               </TableRow>
-            ))}
+              )
+            })}
           </TableBody>
         </Table>
       ) : (
@@ -310,7 +346,7 @@ function CartPanel() {
               </ToggleGroup>
             </div>
             <div className="flex justify-between text-sm text-muted-foreground">
-              <span>{db.S.settings.approve.discount && !can("approve") ? "Discounts need manager approval" : "Discount applied"}</span>
+              <span>{db.S.settings.approve.discount && !can("approve") ? cart.approved && c.discount > 0 && c.discount <= cart.approved.amount ? "Discount approved" : "Discounts need manager approval" : "Discount applied"}</span>
               <span className="tabular" id="cDisc">−{N(c.discount)}</span>
             </div>
           </>
@@ -438,7 +474,7 @@ export function Sell() {
   const [f, setF] = posFilter.use()
   const [cart] = cartState.use()
   const list = tileList(f.q, f.cat)
-  const held = db.S.sales.filter((s) => s.storeId === db.curStore && s.status === "held")
+  const held = heldSales()
   const qRef = React.useRef<HTMLInputElement>(null)
   React.useEffect(() => {
     if (matchMedia("(min-width: 1024px)").matches) qRef.current?.focus()

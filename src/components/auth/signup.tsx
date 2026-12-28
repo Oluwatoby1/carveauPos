@@ -2,11 +2,12 @@
 import * as React from "react"
 import Link from "next/link"
 import { AuthLayout } from "@/components/auth/auth-layout"
+import { PasswordInput } from "@/components/shared/password-input"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { AuthError, MIN_PASSWORD, emailOK, signUp } from "@/lib/auth"
+import { AuthError, MIN_PASSWORD, emailOK, pinProblem, signUp } from "@/lib/auth"
 
 export function Signup() {
   const [f, setF] = React.useState({ business: "", name: "", email: "", password: "", pin: "" })
@@ -20,7 +21,7 @@ export function Signup() {
     if (!f.name.trim()) return setError("Enter your name")
     if (!emailOK(f.email)) return setError("Enter a valid email address")
     if (f.password.length < MIN_PASSWORD) return setError(`Use a password of at least ${MIN_PASSWORD} characters`)
-    if (!/^\d{4}$/.test(f.pin)) return setError("The approval PIN must be 4 digits")
+    if (pinProblem(f.pin)) return setError(pinProblem(f.pin))
     setError("")
     setBusy(true)
     try {
@@ -55,13 +56,13 @@ export function Signup() {
           </Field>
           <Field>
             <FieldLabel htmlFor="password">Password</FieldLabel>
-            <Input {...bind("password")} type="password" autoComplete="new-password" />
+            <PasswordInput {...bind("password")} autoComplete="new-password" />
             <FieldDescription>At least {MIN_PASSWORD} characters.</FieldDescription>
           </Field>
           <Field>
             <FieldLabel htmlFor="pin">4-digit approval PIN</FieldLabel>
-            <Input {...bind("pin")} type="password" inputMode="numeric" maxLength={4} autoComplete="off" />
-            <FieldDescription>You type this at the till to approve a discount or refund for your staff.</FieldDescription>
+            <PasswordInput {...bind("pin")} inputMode="numeric" maxLength={4} autoComplete="off" />
+            <FieldDescription>You type this on a staff member's screen to approve a refund, discount or stock count.</FieldDescription>
           </Field>
           <Button type="submit" size="lg" disabled={busy}>{busy ? "Creating account…" : "Create account"}</Button>
         </FieldGroup>

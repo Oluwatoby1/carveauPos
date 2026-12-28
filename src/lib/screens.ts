@@ -1,6 +1,7 @@
 import {
   ActivityIcon,
   ArchiveIcon,
+  BadgeCheckIcon,
   ChartColumnIcon,
   LayoutDashboardIcon,
   PackageIcon,
@@ -20,13 +21,14 @@ import type { User } from "./types"
 
 /* Every screen: its URL (/key), title, permission and menu icon. */
 export type ViewKey =
-  | "dashboard" | "sell" | "sales" | "products" | "stock" | "expenses" | "customers"
+  | "dashboard" | "sell" | "sales" | "approvals" | "products" | "stock" | "expenses" | "customers"
   | "reports" | "activity" | "audit" | "syslog" | "staff" | "stores" | "settings"
 
 export const VIEW_META: Record<ViewKey, { t: string; p: Permission; icon: LucideIcon }> = {
   dashboard: { t: "Dashboard", p: "dash", icon: LayoutDashboardIcon },
   sell: { t: "Checkout", p: "sell", icon: ShoppingCartIcon },
   sales: { t: "Sales", p: "sales", icon: ReceiptTextIcon },
+  approvals: { t: "Approvals", p: "approvals", icon: BadgeCheckIcon },
   products: { t: "Products", p: "products", icon: PackageIcon },
   stock: { t: "Stock", p: "stock", icon: ArchiveIcon },
   expenses: { t: "Expenses", p: "expenses", icon: WalletIcon },

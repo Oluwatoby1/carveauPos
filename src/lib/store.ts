@@ -4,7 +4,7 @@ import { auditDiff, resetAuditBase } from "./audit"
 import { APP_VERSION, CAN, LIMITS, ROLES, type Permission } from "./constants"
 import { fmtT, inR, isFramed, now, phoneOK, round2, sum, todayKey, uid, type Range } from "./format"
 import type { Activity, Level, Product, State, Store, SysEntry, User } from "./types"
-import { cartState, resetScreens } from "./ui-state"
+import { resetScreens } from "./ui-state"
 
 /* ---------- state ---------- */
 /** the sample business; it keeps the storage key used before accounts existed */
@@ -12,6 +12,8 @@ export const DEMO_BIZ = "demo"
 /** where a business's records are saved in this browser */
 export const dataKey = (biz: string) => (biz === DEMO_BIZ ? "carveau-pos-v1" : `carveau-pos-v1:${biz}`)
 const BIZ_KEY = "carveau-biz"
+/** sign-in details, kept apart from the records; see auth.ts */
+export const ACCOUNTS_KEY = "carveau-accounts-v2"
 const ME_KEY = "carveau-me"
 const STORE_KEY = "carveau-store"
 const SYS_MAX = 1000
@@ -261,6 +263,7 @@ async function connectDB() {
 }
 /** called by the dialog host once the last dialog closes */
 export function flushPendingRemote() {
+  syncTabs()
   if (pendingRemote) {
     const j = pendingRemote
     pendingRemote = null
@@ -276,6 +279,17 @@ function applyRemote(json: string) {
   notify()
   toast("Updated from another device")
 }
+/** load records another tab of this browser has saved since; each tab has its own sign-in */
+export function syncTabs() {
+  const json = db.S && lsGet(dataKey(db.biz))
+  if (!json) return
+  const s = JSON.parse(json) as State
+  if (!s.savedAt || (db.S.savedAt && s.savedAt <= db.S.savedAt)) return
+  db.S = migrate(s as unknown as Record<string, unknown>)
+  resetAuditBase()
+  refreshMe()
+  notify()
+}
 export function refreshMe() {
   if (db.me) {
     const id = db.me.id
@@ -289,7 +303,7 @@ export function migrate(s: Partial<State> & Record<string, unknown>): State {
   st.settings = Object.assign({ approve: { discount: true, refund: true, count: true }, lowDefault: 5 }, st.settings || {})
   st.settings.approve = Object.assign({ discount: true, refund: true, count: true }, st.settings.approve)
   st.settings.printer = Object.assign({ paper: "80", copies: 1, auto: false }, st.settings.printer)
-  for (const k of ["stores", "users", "categories", "products", "sales", "moves", "expenses", "customers", "repayments", "activity", "audit", "syslog"] as const)
+  for (const k of ["stores", "users", "categories", "products", "sales", "moves", "expenses", "customers", "repayments", "approvals", "activity", "audit", "syslog"] as const)
     (st as unknown as Record<string, unknown[]>)[k] = (st[k] as unknown[]) || []
   st.seq = st.seq || {}
   return st
@@ -317,13 +331,13 @@ export function signOut() {
     commit()
   }
   db.setUser(null)
-  cartState.reset()
+  resetScreens()
   notify()
 }
 export function switchStore(id: string) {
   db.curStore = id
   lsSet(STORE_KEY, id)
-  cartState.reset()
+  resetScreens()
   notify()
 }
 /** make a business's records the open ones */
@@ -354,9 +368,14 @@ export function boot() {
   if (booted) return
   booted = true
   captureErrors()
+  window.addEventListener("storage", (e) => {
+    // dialogs hold on to records, so wait until they close; see flushPendingRemote()
+    if (db.S && e.key === dataKey(db.biz) && !isModalOpen()) syncTabs()
+  })
   const biz = ssGet(BIZ_KEY)
   const mid = ssGet(ME_KEY)
-  if (biz && mid && openBusiness(biz)) {
+  // a session from before staff IDs existed has to sign in again
+  if (biz && mid && lsGet(ACCOUNTS_KEY) && openBusiness(biz)) {
     const u = db.S.users.find((x) => x.id === mid && x.active)
     if (u) {
       db.me = u
@@ -408,6 +427,9 @@ export function update<T extends object>(rec: T, p: Partial<T>) {
   Object.assign(rec, p)
 }
 /** take a held sale off the list (resumed or cancelled) */
+/** held sales of the open store; cashiers see only their own */
+export const heldSales = () =>
+  db.S.sales.filter((s) => s.storeId === db.curStore && s.status === "held" && (can("allsales") || s.userId === db.me?.id))
 export function dropHeld(id: string) {
   db.S.sales = db.S.sales.filter((s) => s.id !== id)
 }

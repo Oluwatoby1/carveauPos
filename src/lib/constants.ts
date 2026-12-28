@@ -28,13 +28,14 @@ export type Permission =
   | "stores"
   | "settings"
   | "approve"
+  | "approvals"
   | "discount"
 
 export const CAN: Record<Role, Permission[]> = {
-  owner: ["dash", "sell", "sales", "allsales", "products", "editProducts", "stock", "expenses", "customers", "reports", "activity", "audit", "syslog", "staff", "stores", "settings", "approve", "discount"],
-  manager: ["dash", "sell", "sales", "allsales", "products", "editProducts", "stock", "expenses", "customers", "reports", "activity", "audit", "approve", "discount"],
-  cashier: ["sell", "sales", "customers", "discount"],
-  stock: ["products", "stock"],
+  owner: ["dash", "sell", "sales", "allsales", "approvals", "products", "editProducts", "stock", "expenses", "customers", "reports", "activity", "audit", "syslog", "staff", "stores", "settings", "approve", "discount"],
+  manager: ["dash", "sell", "sales", "allsales", "approvals", "products", "editProducts", "stock", "expenses", "customers", "reports", "activity", "approve", "discount"],
+  cashier: ["sell", "sales", "approvals", "customers", "discount"],
+  stock: ["products", "stock", "approvals"],
 }
 
 export const UNITS = ["piece", "pack", "carton", "bottle", "bag", "sachet", "tin", "dozen", "kg", "litre"]
