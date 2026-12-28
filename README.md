@@ -53,7 +53,7 @@ Cashiers see only their own held sales and requests. Managers and the owner see 
 - **Node.js 20.19+ or 22.12+**
 - npm
 
-The project includes an `.nvmrc` that points to the current Node LTS release. If you use [nvm](https://github.com/nvm-sh/nvm), run `nvm use` in this folder before the commands below (or `nvm install` the first time).
+The project includes an `.nvmrc` that sets the Node version, which CI also uses. If you use [nvm](https://github.com/nvm-sh/nvm), run `nvm use` in this folder before the commands below (or `nvm install` the first time).
 
 ## Commands
 
@@ -72,6 +72,12 @@ npm run dev
 | `npm start` | Serve the production build |
 | `npm run lint` | Run ESLint |
 | `npm run typecheck` | Type-check only |
+
+## CI
+
+GitHub Actions runs one check, called **Checks**, on every pull request and again when `main` changes: lint, type check and production build. The steps are in `.github/workflows/ci.yml`.
+
+There are no automated tests yet. They will be added once the API is connected, as the app still uses sample data. Nothing is deployed yet.
 
 ## Trying it out
 
@@ -156,7 +162,6 @@ Delete its folder in `app/(pos)/`, its file in `components/pos/`, its entries in
   - Wide tables scroll sideways on phones instead of stacking.
   - The "d" keyboard shortcut for the theme was removed.
   - Version 2.0.0.
-- **Tests.** The Playwright tests in `../tests` are written for the original build in `../dist` and have not been ported yet.
 
 ## Adding shadcn components
 
@@ -193,7 +198,8 @@ Customers and their debts belong to one store.
 
 ### Later
 
-- CI/CD: GitHub Actions running lint, type check, tests and build on every pull request, then deployment
+- Deployment
+- Automated tests, once the API is connected
 - Live updates and phone notifications for approvals
 - Email verification and password reset for owners
 - Offline use, with sync once the internet comes back

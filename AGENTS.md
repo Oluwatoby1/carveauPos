@@ -24,8 +24,9 @@ Rejected, so do not suggest again without a new reason: email accounts or email 
 
 1. Done: moved from React and Vite to Next.js.
 2. Done: staff ID sign-in, temporary PINs, PIN reset, and the approval flow.
-3. Next: CI/CD with GitHub Actions (lint, type check, unit tests, a few browser tests, build), then deployment. Vercel was suggested, not decided.
-4. Later: remove or change screens in the UI, then build the backend and connect it. Its technology and hosting are not chosen yet.
+3. Done: CI with GitHub Actions on every pull request (lint, type check, build). The owner chose to add automated tests later, once the API is connected.
+4. Next: deployment. Vercel was suggested, not decided.
+5. Later: remove or change screens in the UI, then build the backend and connect it. Its technology and hosting are not chosen yet.
 
 ## Working in this code
 
