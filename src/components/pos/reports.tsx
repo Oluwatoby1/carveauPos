@@ -25,6 +25,7 @@ function reportStatus(m: Metrics, r: Range): { status: Status; reasons: string[]
   const lost = m.moves.filter((x) => x.type === "missing" || (x.type === "count" && x.qty < 0))
   if (lost.length) need.push(`${-sum(lost, "qty")} unit(s) recorded missing or short in counts`)
   if (m.refundList.length) need.push(`${m.refundList.length} refund${m.refundList.length === 1 ? "" : "s"} to review`)
+  if (m.unconfirmed) need.push(`${N(m.unconfirmed)} in transfers not confirmed`)
   if (r[1] > new Date()) inc.push("the period has not ended yet")
   if (m.held.length) inc.push(`${m.held.length} held sale${m.held.length === 1 ? " is" : "s are"} not finished`)
   const status: Status = need.length ? "Needs Attention" : inc.length ? "Incomplete" : "Complete"

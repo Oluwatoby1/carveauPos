@@ -1,7 +1,7 @@
 /* Audit trail: compares records with the last save and writes one tamper-evident
    entry per changed record. Ported unchanged from the original app. */
 import { METHODS, ROLES } from "./constants"
-import { N, now, recNo, uid } from "./format"
+import { N, fmtT, now, recNo, uid } from "./format"
 import { catName, db, storeById, uname } from "./store"
 import type { AuditEntry, Change, Method, Role } from "./types"
 
@@ -28,6 +28,7 @@ const FLABEL: Record<string, string> = {
   active: "active", archived: "archived", barcode: "barcode", unit: "unit", name: "name", email: "email", code: "staff ID", phone: "phone", amount: "amount", date: "date", category: "category",
   description: "description", image: "receipt photo", method: "payment", total: "total", discount: "discount", items: "items", customerId: "customer", due: "due date",
   deposit: "paid now", owed: "owed", status: "status", footer: "receipt message", lowDefault: "default low-stock level", address: "address", approvedBy: "approved by", ref: "reference",
+  closedAt: "closed", transfer: "transfer",
 }
 const MONEYF = ["cost", "price", "amount", "total", "subtotal", "discount", "deposit", "owed", "received", "change"]
 
@@ -56,6 +57,8 @@ function fmtVal(f: string, v: unknown): string {
   if (f === "customerId") return db.S.customers.find((c) => c.id === v)?.name || "—"
   if (f === "approvedBy" || f === "userId") return uname(v as string)
   if (MONEYF.includes(f)) return N(v as number)
+  if (f === "closedAt") return fmtT(v as string)
+  if (f === "transfer") return (v as { status: string }).status
   if (f === "role") return ROLES[v as Role] || String(v)
   if (f === "method") return METHODS[v as Method] || String(v)
   if (f === "items")

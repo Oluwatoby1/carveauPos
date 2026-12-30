@@ -101,6 +101,10 @@ export function seed(): State {
     if (at > new Date()) continue
     s.expenses.push({ id: uid(), storeId: "st1", date: dayKey(at), at: at.toISOString(), amount: a, category: c, description: desc, userId: "u2", image: null, history: [] })
   }
+  // one of the last transfers has not been seen yet
+  const transfers = s.sales.filter((x) => x.method === "transfer")
+  for (const x of transfers) x.transfer = { status: "confirmed", by: x.userId, at: x.at }
+  if (transfers.length) transfers[transfers.length - 1].transfer = { status: "waiting" }
   const yaba = { id: uid(), storeId: "st2", name: "Beverages" }
   s.categories.push(yaba)
   for (const [i, r] of P.slice(0, 5).entries()) {

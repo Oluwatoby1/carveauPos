@@ -290,10 +290,12 @@ export function syncTabs() {
   refreshMe()
   notify()
 }
+/** may use the app: active, and their store is not closed */
+export const canWork = (u: User) => u.active && (u.role === "owner" || !storeById(u.storeId)?.closedAt)
 export function refreshMe() {
   if (db.me) {
     const id = db.me.id
-    db.me = db.S.users.find((u) => u.id === id && u.active) || null
+    db.me = db.S.users.find((u) => u.id === id && canWork(u)) || null
     if (!db.me) db.setUser(null)
   }
 }
@@ -312,7 +314,7 @@ export function migrate(s: Partial<State> & Record<string, unknown>): State {
 /* ---------- session ---------- */
 const ownerStore = () => {
   const saved = lsGet(STORE_KEY)
-  return db.S.stores.find((s) => s.id === saved) ? (saved as string) : db.S.stores[0]?.id || ""
+  return db.S.stores.find((s) => s.id === saved) ? (saved as string) : (openStores()[0] ?? db.S.stores[0])?.id || ""
 }
 export function signIn(u: User) {
   resetScreens()
@@ -376,7 +378,7 @@ export function boot() {
   const mid = ssGet(ME_KEY)
   // a session from before staff IDs existed has to sign in again
   if (biz && mid && lsGet(ACCOUNTS_KEY) && openBusiness(biz)) {
-    const u = db.S.users.find((x) => x.id === mid && x.active)
+    const u = db.S.users.find((x) => x.id === mid && canWork(x))
     if (u) {
       db.me = u
       db.curStore = u.role === "owner" ? ownerStore() : u.storeId || ""
@@ -391,7 +393,7 @@ export function boot() {
 
 /** add a store to the open business; false when the plan is full */
 export function addStore(d: { name: string; address: string; phone: string }) {
-  if (db.S.stores.length >= LIMITS.stores) return false
+  if (openStores().length >= LIMITS.stores) return false
   const s: Store = { id: uid(), createdAt: now(), name: d.name.trim(), address: d.address.trim(), phone: d.phone.trim() }
   db.S.stores.push(s)
   db.S.seq[s.id] = 0
@@ -401,12 +403,37 @@ export function addStore(d: { name: string; address: string; phone: string }) {
   return true
 }
 
+/** stops the store selling and its staff signing in; nothing is deleted. Returns why not, or "" */
+export function closeStore(id: string, reason: string) {
+  syncTabs()
+  const s = storeById(id)
+  if (!s || s.closedAt || !can("stores")) return "This store cannot be closed"
+  s.closedAt = now()
+  log("Store closed", s.name, { storeId: id, reason })
+  commit()
+  return ""
+}
+/** returns why not, or "" */
+export function reopenStore(id: string) {
+  syncTabs()
+  const s = storeById(id)
+  if (!s?.closedAt || !can("stores")) return "This store cannot be reopened"
+  if (openStores().length >= LIMITS.stores) return `Your plan allows ${LIMITS.stores} open stores`
+  const staff = db.S.users.filter((u) => u.active && u.storeId === id).length
+  if (staffCount() + staff > LIMITS.staff) return `Its ${staff} staff would take you over the plan limit of ${LIMITS.staff}. Deactivate some first.`
+  delete s.closedAt
+  log("Store reopened", s.name, { storeId: id })
+  commit()
+  return ""
+}
+
 /* ---------- lookups ---------- */
 export const can = (p: Permission) => !!db.me && CAN[db.me.role].includes(p)
 export const user = (id?: string | null) => db.S.users.find((u) => u.id === id)
 export const uname = (id?: string | null) => user(id)?.name || "—"
 export const prod = (id?: string) => db.S.products.find((p) => p.id === id)
 export const storeById = (id?: string | null) => db.S.stores.find((s) => s.id === id)
+export const openStores = () => db.S.stores.filter((s) => !s.closedAt)
 export const catName = (id?: string) => db.S.categories.find((c) => c.id === id)?.name || "Uncategorised"
 export const customer = (id?: string | null) => db.S.customers.find((c) => c.id === id)
 /** live products of the open store */
@@ -420,7 +447,8 @@ export const creditReady = (c?: { name?: string; phone?: string } | null) =>
 export const hasCredit = (id: string) => db.S.sales.some((s) => s.customerId === id && s.method === "credit")
 export type StockState = "out" | "low" | "ok"
 export const stockState = (p: Product): StockState => (p.qty <= 0 ? "out" : p.qty <= p.low ? "low" : "ok")
-export const staffCount = () => db.S.users.filter((u) => u.role !== "owner").length
+/** staff who count towards the plan: not the deactivated, nor those of closed stores */
+export const staffCount = () => db.S.users.filter((u) => u.role !== "owner" && canWork(u)).length
 
 /** change a record in place (records are plain objects inside db.S); call commit() after */
 export function update<T extends object>(rec: T, p: Partial<T>) {
@@ -496,9 +524,11 @@ export function metrics(r: Range) {
   let cogs = 0
   let discount = 0
   let credit = 0
+  let unconfirmed = 0
   for (const s of done) {
     sales += s.total
     discount += s.discount || 0
+    if (s.transfer?.status === "waiting") unconfirmed += s.total
     cogs += sum(s.items, (i) => i.cost * i.qty)
     if (s.method === "credit") {
       pay.credit += s.owed || 0
@@ -529,6 +559,8 @@ export function metrics(r: Range) {
     cogs,
     discount,
     credit,
+    /** part of the transfers: money nobody has seen arrive yet */
+    unconfirmed,
     pay,
     staff,
     prods,

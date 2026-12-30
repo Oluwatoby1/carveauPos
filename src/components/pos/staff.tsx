@@ -1,22 +1,23 @@
 "use client"
 
 import * as React from "react"
-import { CopyIcon, KeyRoundIcon, MessageCircleIcon, PlusIcon, PrinterIcon } from "lucide-react"
+import { CopyIcon, EllipsisVerticalIcon, MessageCircleIcon, PlusIcon, PrinterIcon } from "lucide-react"
 import { toast } from "sonner"
 
-import { PageHeader, Section, SimpleSelect, onEnter } from "@/components/shared/common"
+import { EmptyNote, PageHeader, Section, SimpleSelect, StatCard, onEnter } from "@/components/shared/common"
 import { Modal, ask, openModal } from "@/components/shared/dialogs"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { AuthError, addStaff, resetPin, signInState, type SignInState } from "@/lib/auth"
-import { APP_NAME, LIMITS, ROLES } from "@/lib/constants"
-import { fmtT, waPhone } from "@/lib/format"
+import { AuthError, addStaff, resetPin, setStaffActive, signInState, type SignInState } from "@/lib/auth"
+import { APP_NAME, LIMITS, PERIODS, ROLES, type PeriodKind } from "@/lib/constants"
+import { N, fmtT, inR, range, waPhone } from "@/lib/format"
 import { copyText, printText } from "@/lib/io"
-import { commit, db, log, staffCount, storeById, update, useStore } from "@/lib/store"
+import { commit, db, log, metrics, staffCount, storeById, update, useStore } from "@/lib/store"
 import type { Role, User } from "@/lib/types"
 
 /* ---------- the ID and temporary PIN, shown once ---------- */
@@ -75,26 +76,80 @@ async function issuePin(u: User) {
   }
 }
 
+/* ---------- owner's actions on a staff ID ---------- */
+async function askReset(u: User) {
+  const r = await ask({ title: `Reset the PIN of ${u.name}?`, text: "Their current PIN stops working. You get a new temporary PIN to give them.", ok: "Reset PIN" })
+  if (r == null || !(await issuePin(u))) return
+  log("PIN reset", `${u.name} · ${u.code}`, { storeId: u.storeId })
+  commit()
+}
+async function askActive(u: User) {
+  const on = !u.active
+  const reason = u.active
+    ? await ask({ title: `Deactivate ${u.name}?`, text: `${u.code} stops working at once. Their past sales and records are kept, and you can reactivate them later.`, label: "Reason", required: true, ok: "Deactivate", danger: true })
+    : await ask({ title: `Reactivate ${u.name}?`, text: `They can sign in with ${u.code} and their old PIN again. Reset the PIN too if someone else may know it.`, ok: "Reactivate" })
+  if (reason == null) return
+  try {
+    setStaffActive(u.id, on, reason)
+    toast(`${u.name} is ${on ? "active again" : "deactivated"}`)
+  } catch (x) {
+    toast.error(x instanceof AuthError ? x.message : "Could not save")
+  }
+}
+
+/* ---------- one person's work ---------- */
+function StaffView({ u, close }: { u: User; close: () => void }) {
+  useStore()
+  const [when, setWhen] = React.useState<PeriodKind>("month")
+  const r = range(when)
+  const m = metrics(r).staff[u.id]
+  const acts = db.S.activity.filter((a) => a.userId === u.id && inR(a.at, r)).slice(-20).reverse()
+  return (
+    <Modal
+      wide
+      title={u.name}
+      description={`${u.code} · ${ROLES[u.role]} · ${u.phone || "No phone number"}`}
+      close={close}
+      footer={
+        <Button variant="outline" onClick={() => { close(); staffForm(u) }}>
+          Edit details
+        </Button>
+      }
+    >
+      <SimpleSelect label="Period" value={when} onChange={(v) => setWhen(v as PeriodKind)} options={PERIODS.filter(([k]) => k !== "custom")} />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <StatCard hero label="Sales" value={N(m?.total)} sub={`${m?.n ?? 0} receipts`} />
+        <StatCard label="Discounts" value={N(m?.discount)} />
+        <StatCard label="Refunds" value={N(m?.refunds)} />
+      </div>
+      <h3 className="font-medium">Latest activity</h3>
+      {acts.length ? (
+        <Table>
+          <TableBody>
+            {acts.map((a) => (
+              <TableRow key={a.id}>
+                <TableCell className="align-top text-muted-foreground">{fmtT(a.at)}</TableCell>
+                <TableCell className="whitespace-normal">
+                  <b>{a.action}</b> {a.detail}
+                  {a.reason && <div className="text-xs text-muted-foreground">{a.reason}</div>}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : (
+        <EmptyNote>Nothing in this period.</EmptyNote>
+      )}
+    </Modal>
+  )
+}
+const staffView = (u: User) => openModal((close) => <StaffView u={u} close={close} />)
+
 /* ---------- add or edit ---------- */
 function StaffForm({ u, close }: { u: User | null; close: () => void }) {
   const store = storeById(u?.storeId ?? db.curStore)
   const [busy, setBusy] = React.useState(false)
   const [f, setF] = React.useState({ name: u?.name || "", phone: u?.phone || "", role: (u?.role || "cashier") as Role })
-  const toggle = () => {
-    if (!u) return
-    update(u, { active: !u.active })
-    log(u.active ? "Staff activated" : "Staff deactivated", `${u.name} · ${u.code}`, { storeId: u.storeId })
-    commit()
-    close()
-  }
-  const reset = async () => {
-    if (!u) return
-    close()
-    const r = await ask({ title: `Reset the PIN of ${u.name}?`, text: "Their current PIN stops working. You get a new temporary PIN to give them.", ok: "Reset PIN" })
-    if (r == null || !(await issuePin(u))) return
-    log("PIN reset", `${u.name} · ${u.code}`, { storeId: u.storeId })
-    commit()
-  }
   const save = async () => {
     const name = f.name.trim()
     const phone = f.phone.trim()
@@ -107,7 +162,7 @@ function StaffForm({ u, close }: { u: User | null; close: () => void }) {
       close()
       return toast("Saved")
     }
-    if (staffCount() >= LIMITS.staff) return toast.error(`Plan limit of ${LIMITS.staff} staff accounts reached`)
+    if (staffCount() >= LIMITS.staff) return toast.error(`Your plan allows ${LIMITS.staff} active staff`)
     setBusy(true)
     const nu = addStaff({ name, phone, role: f.role })
     log("Staff added", `${name} · ${ROLES[nu.role]} · ${nu.code}`, { storeId: nu.storeId })
@@ -123,15 +178,6 @@ function StaffForm({ u, close }: { u: User | null; close: () => void }) {
       close={close}
       footer={
         <>
-          {u && (
-            <div className="flex gap-2 sm:mr-auto">
-              <Button variant={u.active ? "destructive" : "outline"} onClick={toggle}>{u.active ? "Deactivate" : "Activate"}</Button>
-              <Button variant="outline" onClick={reset} data-reset>
-                <KeyRoundIcon data-icon="inline-start" />
-                Reset PIN
-              </Button>
-            </div>
-          )}
           <Button variant="outline" onClick={close}>Cancel</Button>
           <Button onClick={save} disabled={busy} data-ok>{u ? "Save" : "Add staff"}</Button>
         </>
@@ -170,14 +216,14 @@ export function Staff() {
   useStore()
   const store = storeById(db.curStore)
   const list = db.S.users.filter((u) => u.role !== "owner" && u.storeId === db.curStore).sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name))
-  const full = staffCount() >= LIMITS.staff
+  const full = staffCount() >= LIMITS.staff || !!store?.closedAt
   return (
     <>
       <PageHeader
         title={`Staff of ${store?.name}`}
-        description={`${list.length} here. ${staffCount()} of ${LIMITS.staff} staff accounts used across your stores.`}
+        description={`${list.length} here. ${staffCount()} of ${LIMITS.staff} active staff used across your stores.`}
         actions={
-          <Button onClick={() => staffForm(null)} disabled={full} title={full ? "Plan limit reached" : undefined} data-act="newStaff">
+          <Button onClick={() => staffForm(null)} disabled={full} title={store?.closedAt ? "This store is closed" : full ? "Plan limit reached" : undefined} data-act="newStaff">
             <PlusIcon data-icon="inline-start" />
             Add staff
           </Button>
@@ -193,25 +239,42 @@ export function Staff() {
               <TableHead>Phone</TableHead>
               <TableHead>Last sign-in</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead className="w-10"><span className="sr-only">Actions</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {list.map((u) => {
               const [label, tone] = SIGN_IN[signInState(u)]
               return (
-                <TableRow key={u.id} className="cursor-pointer" tabIndex={0} data-u={u.id} onClick={() => staffForm(u)} onKeyDown={onEnter(() => staffForm(u))}>
+                <TableRow key={u.id} className="cursor-pointer" tabIndex={0} data-u={u.id} onClick={() => staffView(u)} onKeyDown={onEnter(() => staffView(u))}>
                   <TableCell className="font-medium">{u.name}</TableCell>
                   <TableCell className="font-mono">{u.code}</TableCell>
                   <TableCell>{ROLES[u.role]}</TableCell>
                   <TableCell>{u.phone || ""}</TableCell>
                   <TableCell>{u.lastLogin ? fmtT(u.lastLogin) : "Never"}</TableCell>
                   <TableCell>{u.active ? <Badge variant={tone}>{label}</Badge> : <Badge variant="secondary">Deactivated</Badge>}</TableCell>
+                  {/* the menu's clicks and keys must not also open the row */}
+                  <TableCell onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${u.name}`} data-menu={u.id}>
+                          <EllipsisVerticalIcon />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => staffView(u)}>View their work</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => staffForm(u)}>Edit details</DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => askReset(u)}>Reset PIN</DropdownMenuItem>
+                        <DropdownMenuItem variant={u.active ? "destructive" : "default"} onSelect={() => askActive(u)}>{u.active ? "Deactivate" : "Reactivate"}</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
                 </TableRow>
               )
             })}
             {!list.length && (
               <TableRow>
-                <TableCell colSpan={6} className="py-6 text-center text-muted-foreground">No staff in this store yet.</TableCell>
+                <TableCell colSpan={7} className="py-6 text-center text-muted-foreground">No staff in this store yet.</TableCell>
               </TableRow>
             )}
           </TableBody>
@@ -228,7 +291,7 @@ export function Staff() {
           <TableBody className="[&_td]:whitespace-normal">
             <TableRow><TableCell className="font-medium">Owner</TableCell><TableCell>Every store, one at a time: sales, stock, money, reports, staff and settings.</TableCell></TableRow>
             <TableRow><TableCell className="font-medium">Manager</TableCell><TableCell>Their store: checkout, sales, products, stock, expenses, customers, reports and activity. Approves discounts, refunds and stock counts.</TableCell></TableRow>
-            <TableRow><TableCell className="font-medium">Cashier</TableCell><TableCell>Checkout, their own sales and customer details. Discounts and refunds need approval.</TableCell></TableRow>
+            <TableRow><TableCell className="font-medium">Cashier</TableCell><TableCell>Checkout, their own sales, and customer details. Discounts and refunds need approval.</TableCell></TableRow>
             <TableRow><TableCell className="font-medium">Stock Officer</TableCell><TableCell>Products list, receiving stock, stock counts and damaged, missing or expired stock. Applying a count needs approval.</TableCell></TableRow>
           </TableBody>
         </Table>

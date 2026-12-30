@@ -96,7 +96,7 @@ export function receiptText(s: Sale, reprint = false) {
   else if (s.method === "credit") {
     if (s.deposit) L.push(lr("Paid now (cash)", m(s.deposit)))
     L.push(lr("On credit", m(s.owed)), lr("Due date", fmtD(s.due + "T12:00:00")))
-  } else L.push(lr("Paid by " + METHODS[s.method], m(s.total)))
+  } else L.push(lr((s.transfer?.status === "waiting" ? "Unconfirmed " : "Paid by ") + METHODS[s.method], m(s.total)))
   if (s.ref) L.push("Ref: " + s.ref)
   if (s.status === "refunded" && s.refund) L.push(hr, ctr("*** REFUNDED " + fmtD(s.refund.at) + " ***"))
   L.push(hr, ctr(S.business.footer || "Thank you!"), ctr("Powered by CarveauPOS"))

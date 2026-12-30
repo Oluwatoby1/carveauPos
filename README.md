@@ -31,6 +31,20 @@ Staff can open their profile from the bottom of the sidebar. It is **read only**
 
 IDs are unique across every business, never change and are never given to someone else. Five wrong tries lock an ID for 15 minutes; a PIN reset unlocks it at once.
 
+The owner manages staff from the **⋮** menu in **Staff**: view their work, edit details, reset PIN, deactivate or reactivate. Deactivating asks for a reason and signs the person out. Only active staff of open stores count towards the plan limit.
+
+### Transfers
+
+At checkout the cashier ticks **The money is in our account**, or leaves it empty if the transfer has not arrived. The sale then stays marked until the cashier, a manager or the owner confirms it, and the receipt says "Unconfirmed Transfer". If the money never comes, refund the sale to put the items back in stock.
+
+### Closing a store
+
+The owner can close a store in **Stores**. Its staff can no longer sign in, it cannot sell, and it stops counting towards the plan limit. Its records are kept: the owner can still open it to look, and can reopen it at any time.
+
+### Forgotten password
+
+`/forgot-password` and `/reset-password` are **screens only**. No email is sent and no password is changed until the backend exists.
+
 ### Approvals
 
 Refunds, discounts and stock counts by a cashier or stock officer need a manager of that store, or the owner. Each of the three can be turned off in **Settings → Approvals**.
@@ -105,7 +119,7 @@ src/
     layout.tsx          page skeleton, theme script, print area
     globals.css         theme tokens (brand teal, warning, success), print styles
     not-found.tsx       sends unknown addresses home
-    (auth)/             sign-in (/), /signup, /onboarding
+    (auth)/             sign-in (/), /signup, /onboarding, forgotten password
     (pos)/              signed-in screens, one folder per URL (/sell, /products …)
       layout.tsx        sign-in and permission checks, sidebar and header
       error.tsx         shown when a screen crashes
@@ -119,6 +133,7 @@ src/
     use-mobile.ts       true on phone-sized screens
   lib/                  no UI in here, except the icons in screens.ts
     auth.ts             accounts, staff IDs, PINs and the 5-try lock (replace with API calls)
+    transfers.ts        confirming bank transfers
     approvals.ts        refund, discount and stock count requests (replace with API calls)
     store.ts            the data store: commit/save/sync, session, lookups, metrics
     screens.ts          every screen's title, permission and menu icon
@@ -179,10 +194,11 @@ Nothing here is built yet. In the browser version, anyone with developer tools c
 | --- | --- |
 | `users` (owners) | id, name, email (unique), password_hash, approval_pin_hash |
 | `businesses` | id, owner_id, name, plan |
-| `stores` | id, business_id, name, address, phone |
+| `stores` | id, business_id, name, address, phone, closed_at |
 | `staff` | id, store_id, staff_code (unique), name, phone, role, pin_hash, must_change_pin, failed_attempts, locked_until, status |
 | `approval_requests` | id, store_id, type, record_id, details, reason, requested_by, status, decided_by, decided_at |
-| `products`, `sales`, `expenses`, `customers` … | each has a `store_id`; each sale also records who made it |
+| `password_resets` | id, user_id, token_hash, expires_at, used_at |
+| `products`, `sales`, `expenses`, `customers` … | each has a `store_id`; each sale also records who made it, and for transfers: status, confirmed_by, confirmed_at |
 
 Customers and their debts belong to one store.
 
@@ -192,6 +208,8 @@ Customers and their debts belong to one store.
 - Lock an ID after 5 wrong tries, and also limit wrong tries from one device across many IDs. A 4-digit PIN has only 10,000 combinations.
 - End a person's other sessions when their PIN changes, is reset, or they are deactivated.
 - Decide a request with an update that applies **only while its status is still pending**, in the same transaction as the refund or stock change. Two managers can then never refund twice.
+- Refuse sign-in and every request from staff of a closed store or a deactivated ID.
+- Password reset links: store only a hash of the token, let it work once, end it after about 30 minutes, and give the same answer whether or not the email has an account.
 - Allow one waiting refund request per receipt.
 - Give out receipt numbers and check stock inside the sale's transaction, so two cashiers cannot sell the last item twice.
 - Write the audit log on the server, where nobody can change it.
@@ -201,5 +219,6 @@ Customers and their debts belong to one store.
 - Deployment
 - Automated tests, once the API is connected
 - Live updates and phone notifications for approvals
-- Email verification and password reset for owners
+- Email verification for owners, and sending the password reset email
+- Auto-lock after a few idle minutes
 - Offline use, with sync once the internet comes back

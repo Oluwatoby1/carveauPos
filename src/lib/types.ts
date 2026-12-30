@@ -32,6 +32,8 @@ export interface Store {
   address?: string
   phone?: string
   createdAt?: string
+  /** closed by the owner: its staff cannot sign in and it cannot sell, but its records stay */
+  closedAt?: string
 }
 
 export interface Category {
@@ -80,6 +82,8 @@ export interface Cart {
   due: string
   deposit: string
   ref: string
+  /** transfer: the money has been seen in the account */
+  arrived?: boolean
   /** a discount up to this amount was approved through a request */
   approved?: { by: string; amount: number }
 }
@@ -106,6 +110,8 @@ export interface Sale {
   owed?: number
   refund?: { at: string; by: string; reason: string; approvedBy?: string }
   prints?: number
+  /** transfers only: whether someone has seen the money arrive; older sales have none */
+  transfer?: { status: "waiting" | "confirmed"; by?: string; at?: string }
   /** only on held sales */
   cart?: Cart
 }

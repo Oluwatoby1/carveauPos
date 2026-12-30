@@ -10,8 +10,9 @@ import { showReceipt } from "@/components/pos/receipt-dialog"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Separator } from "@/components/ui/separator"
@@ -20,7 +21,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { dropHeldRequest, forHeld, requestDiscount } from "@/lib/approvals"
 import { METHODS } from "@/lib/constants"
 import { N, fmtT, now, num, recNo, round2, sum, todayKey, uid } from "@/lib/format"
-import { can, catName, categories, commit, creditReady, customer, customers, db, dropHeld, heldSales, log, prod, products, syncTabs, uname, useStore } from "@/lib/store"
+import { can, catName, categories, commit, creditReady, customer, customers, db, dropHeld, heldSales, log, prod, products, storeById, syncTabs, uname, useStore } from "@/lib/store"
 import type { Cart, Method, Product, Sale } from "@/lib/types"
 import { cartState, newCart, posFilter } from "@/lib/ui-state"
 import { cn } from "@/lib/utils"
@@ -72,6 +73,7 @@ async function complete() {
   syncTabs()
   const cart = getCart()
   const c = calc(cart)
+  if (storeById(db.curStore)?.closedAt) return toast.error("This store is closed. Reopen it in Stores to sell.")
   if (!cart.lines.length) return toast.error("Add products first")
   const short = notEnough(cart)
   if (short) return toast.error(short)
@@ -117,6 +119,7 @@ async function complete() {
     sale.received = cart.received === "" ? c.total : c.received
     sale.change = round2(sale.received - c.total)
   }
+  if (cart.method === "transfer") sale.transfer = cart.arrived ? { status: "confirmed", by: me.id, at: sale.at } : { status: "waiting" }
   if (cart.ref) sale.ref = cart.ref.trim()
   if (cart.method === "credit") {
     sale.due = cart.due
@@ -385,11 +388,19 @@ function CartPanel() {
           )}
           {(cart.method === "transfer" || cart.method === "card") && (
             <>
-              <Alert variant="warning">
-                <AlertDescription>
-                  Confirm the {cart.method === "transfer" ? "transfer has arrived in the bank account" : 'POS slip shows "Approved"'} before completing.
-                </AlertDescription>
-              </Alert>
+              {cart.method === "transfer" ? (
+                <Field orientation="horizontal">
+                  <Checkbox id="arrived" checked={!!cart.arrived} onCheckedChange={(v) => patch({ arrived: v === true })} />
+                  <FieldContent>
+                    <FieldLabel htmlFor="arrived">The money is in our account</FieldLabel>
+                    <FieldDescription>Check the bank, not the customer's alert. If it has not arrived, leave this empty: the sale stays marked until someone confirms it.</FieldDescription>
+                  </FieldContent>
+                </Field>
+              ) : (
+                <Alert variant="warning">
+                  <AlertDescription>Confirm the POS slip shows "Approved" before completing.</AlertDescription>
+                </Alert>
+              )}
               <Field>
                 <FieldLabel htmlFor="ref">Reference (optional)</FieldLabel>
                 <Input id="ref" value={cart.ref} placeholder={cart.method === "transfer" ? "Sender name or session ID" : "POS terminal ref"} onChange={(e) => patch({ ref: e.target.value })} />

@@ -14,7 +14,7 @@ export function AuthLayout({ title, description, children }: { title: string; de
         </div>
         <div className="flex flex-col gap-3">
           <p className="text-4xl font-semibold tracking-tight">Run all your stores from one place</p>
-          <p className="max-w-md text-muted-foreground">Record sales, manage stock and expenses, and see today's numbers for every store.</p>
+          <p className="max-w-md text-muted-foreground">Record sales, manage stock and expenses, and see today's numbers for the store you open.</p>
         </div>
         <p className="text-xs text-muted-foreground">Founding Business Plan · up to {LIMITS.stores} stores and {LIMITS.staff} staff</p>
       </div>
