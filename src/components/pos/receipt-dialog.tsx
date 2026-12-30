@@ -8,6 +8,7 @@ import { METHODS } from "@/lib/constants"
 import { doRefund, pendingRefund, requestRefund } from "@/lib/approvals"
 import { N, fmtT, isFramed, recNo, sum, waPhone } from "@/lib/format"
 import { copyText, printReceipt, receiptText } from "@/lib/io"
+import { confirmTransfer, isWaiting } from "@/lib/transfers"
 import { can, commit, customer, db, syncTabs, uname } from "@/lib/store"
 import type { Sale } from "@/lib/types"
 
@@ -19,7 +20,10 @@ export function ReceiptBox({ text }: { text: string }) {
   )
 }
 
-function ReceiptDialog({ s, fresh, close }: { s: Sale; fresh: boolean; close: () => void }) {
+function ReceiptDialog({ s: opened, fresh, close }: { s: Sale; fresh: boolean; close: () => void }) {
+  // records may have been reloaded from another tab since this opened
+  const s = db.S.sales.find((x) => x.id === opened.id) ?? opened
+  const unseen = isWaiting(s)
   const t = receiptText(s)
   const cu = customer(s.customerId)
   const phone = cu && cu.phone ? waPhone(cu.phone) : ""
@@ -62,7 +66,20 @@ function ReceiptDialog({ s, fresh, close }: { s: Sale; fresh: boolean; close: ()
         </>
       }
     >
-      {fresh && (
+      {unseen && (
+        <Alert variant="warning">
+          <AlertDescription className="flex flex-col items-start gap-2">
+            This transfer is not confirmed. Check the bank account, not the customer's alert.
+            <Button size="sm" onClick={() => toast(confirmTransfer(s.id) ? "Transfer confirmed" : "Already confirmed")} data-arrived>
+              The money has arrived
+            </Button>
+          </AlertDescription>
+        </Alert>
+      )}
+      {s.transfer?.status === "confirmed" && !fresh && s.transfer.at && (
+        <p className="text-center text-xs text-muted-foreground">Transfer confirmed by {uname(s.transfer.by)}, {fmtT(s.transfer.at)}</p>
+      )}
+      {fresh && !unseen && (
         <Alert variant="success">
           <AlertDescription>
             {s.method === "cash" ? (

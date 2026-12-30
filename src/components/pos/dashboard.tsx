@@ -43,7 +43,7 @@ export function Dashboard() {
         <StatCard label="Customers owe" value={N(debt)} sub={overdue ? <span className="text-destructive">{overdue} overdue</span> : "Nothing overdue"} />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Payments today" description="Transfers and POS payments are recorded after staff confirm them.">
+        <Section title="Payments today" description={m.unconfirmed ? `${N(m.unconfirmed)} of the transfers is not confirmed yet. Check it in Sales.` : "All transfers are confirmed."}>
           <PayBars pay={m.pay} />
         </Section>
         <Section title="Sales, last 7 days">

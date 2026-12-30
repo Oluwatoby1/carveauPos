@@ -38,6 +38,7 @@ import { openStore } from "@/components/shared/open-store"
 import { requests, toDecide } from "@/lib/approvals"
 import { mustChangePin } from "@/lib/auth"
 import { APP_NAME, ROLES } from "@/lib/constants"
+import { waitingTransfers } from "@/lib/transfers"
 import { initials } from "@/lib/format"
 import { settingsTab } from "@/lib/ui-state"
 import { can, db, products, signOut, stockState, storeById } from "@/lib/store"
@@ -63,6 +64,8 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
   const me = db.me!
   const alerts = products().filter((p) => stockState(p) !== "ok").length
   const waiting = can("approve") ? toDecide().length : requests().filter((a) => a.status === "pending").length
+  const transfers = waitingTransfers().length
+  const store = storeById(db.curStore)
   const groups = NAVGROUPS.map(([g, ks]) => [g, ks.filter((k) => can(VIEW_META[k].p))] as const).filter(([, ks]) => ks.length)
 
   const who = (
@@ -108,6 +111,7 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
                         </Link>
                       </SidebarMenuButton>
                       {k === "approvals" && waiting > 0 && <SidebarMenuBadge title="Waiting for approval">{waiting}</SidebarMenuBadge>}
+                      {k === "sales" && transfers > 0 && <SidebarMenuBadge title="Transfers to confirm">{transfers}</SidebarMenuBadge>}
                       {k === "stock" && alerts > 0 && <SidebarMenuBadge title="Low or out of stock">{alerts}</SidebarMenuBadge>}
                     </SidebarMenuItem>
                   )
@@ -140,7 +144,7 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
           <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
           <Breadcrumb className="min-w-0 flex-1">
             <BreadcrumbList>
-              <BreadcrumbItem className="hidden truncate sm:inline-flex">{storeById(db.curStore)?.name || ""}</BreadcrumbItem>
+              <BreadcrumbItem className="hidden truncate sm:inline-flex">{store?.name || ""}</BreadcrumbItem>
               <BreadcrumbSeparator className="hidden sm:block" />
               <BreadcrumbItem>
                 <BreadcrumbPage>{VIEW_META[view].t}</BreadcrumbPage>
@@ -149,11 +153,22 @@ export function AppShell({ view, children }: { view: ViewKey; children: React.Re
           </Breadcrumb>
           <div className="flex items-center gap-2">
             {me.role === "owner" && S.stores.length > 1 && (
-              <SimpleSelect label="Store" value={db.curStore} onChange={openStore} options={S.stores.map((s) => [s.id, s.name])} />
+              <SimpleSelect label="Store" value={db.curStore} onChange={openStore} options={S.stores.map((s) => [s.id, s.name + (s.closedAt ? " (closed)" : "")])} />
             )}
             <ThemeToggle />
           </div>
         </header>
+        {store?.closedAt && (
+          <Alert variant="warning" className="rounded-none border-x-0 border-t-0">
+            <AlertDescription>
+              {store.name} is closed. You can look at its records, but it cannot sell and its staff cannot sign in. Reopen it in{" "}
+              <Link className="underline underline-offset-4" href="/stores">
+                Stores
+              </Link>
+              .
+            </AlertDescription>
+          </Alert>
+        )}
         {S.sample && can("settings") && (
           <Alert className="rounded-none border-x-0 border-t-0">
             <AlertDescription>

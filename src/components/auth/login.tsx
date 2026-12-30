@@ -44,7 +44,10 @@ export function Login() {
             <Input id="login" autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus placeholder="you@business.com or IKEJA-4827" value={f.id} onChange={(e) => setF({ ...f, id: e.target.value })} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="secret">Password or PIN</FieldLabel>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor="secret">Password or PIN</FieldLabel>
+              <Link href="/forgot-password" className="text-sm text-muted-foreground underline underline-offset-4">Forgot password?</Link>
+            </div>
             <PasswordInput id="secret" autoComplete="current-password" value={f.secret} onChange={(e) => setF({ ...f, secret: e.target.value })} />
             <FieldDescription>Staff who forget their PIN can ask the owner to reset it.</FieldDescription>
           </Field>

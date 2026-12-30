@@ -20,7 +20,7 @@ import { APP_VERSION, LIMITS } from "@/lib/constants"
 import { isFramed, num, todayKey } from "@/lib/format"
 import { copyText, download, testPrint } from "@/lib/io"
 import { seed } from "@/lib/seed"
-import { commit, db, log, migrate, notify, staffCount, syslog, useStore } from "@/lib/store"
+import { commit, db, log, migrate, notify, openStores, staffCount, syslog, useStore } from "@/lib/store"
 import type { Settings as SettingsT } from "@/lib/types"
 import { settingsTab } from "@/lib/ui-state"
 import { cn } from "@/lib/utils"
@@ -82,7 +82,7 @@ function General() {
       <Section title="Plan" description="CarveauPOS Founding Business Plan">
         <Table>
           <TableBody>
-            <TableRow><TableCell>Stores</TableCell><TableCell className="text-right tabular">{S.stores.length} of {LIMITS.stores}</TableCell></TableRow>
+            <TableRow><TableCell>Stores</TableCell><TableCell className="text-right tabular">{openStores().length} of {LIMITS.stores}</TableCell></TableRow>
             <TableRow><TableCell>Staff accounts</TableCell><TableCell className="text-right tabular">{staffCount()} of {LIMITS.staff}</TableCell></TableRow>
             <TableRow><TableCell>Products</TableCell><TableCell className="text-right tabular">{S.products.filter((p) => !p.archived).length} · unlimited</TableCell></TableRow>
             <TableRow><TableCell>App version</TableCell><TableCell className="text-right tabular">{APP_VERSION}</TableCell></TableRow>

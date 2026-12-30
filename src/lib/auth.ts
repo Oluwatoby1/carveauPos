@@ -4,10 +4,11 @@
    This is a stand-in until the backend exists: accounts live in this browser only. When the
    API is ready, replace the function bodies here with calls to it. The rules (hashing, the
    5-try lock, unique IDs, permission checks) must then be enforced by the server. */
+import { LIMITS } from "./constants"
 import { uid } from "./format"
 import { homePath } from "./screens"
 import { seed } from "./seed"
-import { ACCOUNTS_KEY, DEMO_BIZ, commit, createBusiness, dataKey, db, log, lsGet, lsSet, migrate, openBusiness, signIn, storeById, syslog } from "./store"
+import { ACCOUNTS_KEY, DEMO_BIZ, can, canWork, commit, createBusiness, dataKey, db, log, lsGet, lsSet, migrate, openBusiness, signIn, staffCount, storeById, syncTabs, syslog } from "./store"
 import type { State, User } from "./types"
 
 const OLD_ACCOUNTS_KEY = "carveau-accounts" // everyone signed in by email
@@ -205,6 +206,10 @@ export async function login(id: string, secret: string) {
     syslog("warn", "Failed sign-in", `${u.code} is deactivated`, true)
     throw new AuthError("This staff ID is deactivated. Ask the owner to turn it back on.")
   }
+  if (!canWork(u)) {
+    syslog("warn", "Failed sign-in", `${u.code}: the store is closed`, true)
+    throw new AuthError("This store is closed. Speak to the owner.")
+  }
   patch(a.key, { login: undefined })
   signIn(u)
 }
@@ -214,6 +219,18 @@ export const mustChangePin = (u: User) => u.role !== "owner" && !!accountOf(u.id
 
 /** where a signed-in user starts */
 export const landingPath = () => (db.S.stores.length ? homePath(db.me!.role) : "/onboarding")
+
+/* ---------- forgotten password (screens only) ----------
+   The backend must email a link with a one-time code that expires, then check that code before
+   changing anything. Until then these do nothing: without the email, anyone could take over an account. */
+/** never say whether the email has an account */
+export async function requestPasswordReset(email: string) {
+  if (!emailOK(email)) throw new AuthError("Enter a valid email address")
+}
+export async function resetForgottenPassword(password: string, again: string) {
+  if (password.length < MIN_PASSWORD) throw new AuthError(`Use a password of at least ${MIN_PASSWORD} characters`)
+  if (password !== again) throw new AuthError("The two passwords are not the same")
+}
 
 /* ---------- staff accounts, managed by the owner ---------- */
 export type SignInState = "none" | "temp" | "locked" | "ready"
@@ -227,6 +244,16 @@ export function addStaff(f: { name: string; phone: string; role: User["role"] })
   const u: User = { id: uid(), name: f.name.trim(), phone: f.phone.trim(), role: f.role, storeId: store.id, code: newCode(store.name, takenCodes()), active: true }
   db.S.users.push(u)
   return u
+}
+/** only the owner can stop a staff ID from working, or turn it back on */
+export function setStaffActive(id: string, active: boolean, reason = "") {
+  syncTabs()
+  const u = db.S.users.find((x) => x.id === id)
+  if (!u || u.role === "owner" || !can("staff")) throw new AuthError("Only the owner can do this")
+  if (active && !u.active && !storeById(u.storeId)?.closedAt && staffCount() >= LIMITS.staff) throw new AuthError(`Your plan allows ${LIMITS.staff} active staff`)
+  u.active = active
+  log(active ? "Staff reactivated" : "Staff deactivated", `${u.name} · ${u.code}`, { storeId: u.storeId, reason })
+  commit()
 }
 /** give a staff member a new temporary PIN and unlock their ID; returns the PIN, to show once */
 export async function resetPin(u: User) {
